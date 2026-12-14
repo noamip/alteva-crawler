@@ -1,32 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link, Route, Routes } from 'react-router'
-import { z } from 'zod'
-import { apiFetch } from './api/client.ts'
-
-const healthSchema = z.object({ status: z.string() })
-
-function Home() {
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: () => apiFetch('/health', healthSchema),
-  })
-
-  return (
-    <section>
-      <h1>App</h1>
-      <p>
-        API status:{' '}
-        {health.isPending ? 'checking…' : health.isError ? 'unreachable' : health.data.status}
-      </p>
-    </section>
-  )
-}
+import { Link, NavLink, Route, Routes } from 'react-router'
+import { HistoryPage } from './pages/HistoryPage.tsx'
+import { JobDetailsPage } from './pages/JobDetailsPage.tsx'
+import { StartCrawlPage } from './pages/StartCrawlPage.tsx'
 
 function NotFound() {
   return (
-    <section>
+    <section className="card">
       <h1>Page not found</h1>
-      <Link to="/">Back home</Link>
+      <Link to="/">Start a crawl</Link>
     </section>
   )
 }
@@ -35,13 +16,19 @@ export default function App() {
   return (
     <>
       <header className="app-header">
+        <span className="brand">Web Crawler</span>
         <nav>
-          <Link to="/">Home</Link>
+          <NavLink to="/" end>
+            Start Crawl
+          </NavLink>
+          <NavLink to="/history">History</NavLink>
         </nav>
       </header>
       <main className="app-main">
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<StartCrawlPage />} />
+          <Route path="/jobs/:jobId" element={<JobDetailsPage />} />
+          <Route path="/history" element={<HistoryPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

@@ -1,14 +1,28 @@
 import type { z } from 'zod'
 
+/** Field errors from an ASP.NET Core validation problem (`errors: { field: [messages] }`). */
+export type FieldErrors = Record<string, string[]>
+
 export class ApiError extends Error {
   readonly status: number
   readonly body: unknown
 
   constructor(status: number, body: unknown) {
-    super(`Request failed with status ${status}`)
+    super(problemTitle(body) ?? `Request failed with status ${status}`)
     this.status = status
     this.body = body
   }
+
+  get fieldErrors(): FieldErrors {
+    const errors = (this.body as { errors?: unknown } | undefined)?.errors
+    return errors && typeof errors === 'object' ? (errors as FieldErrors) : {}
+  }
+}
+
+function problemTitle(body: unknown): string | undefined {
+  const problem = body as { detail?: unknown; title?: unknown } | undefined
+  const text = problem?.detail ?? problem?.title
+  return typeof text === 'string' ? text : undefined
 }
 
 /** Fetches JSON from the API and validates it with a zod schema. */
