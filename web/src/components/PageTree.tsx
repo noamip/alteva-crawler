@@ -159,7 +159,7 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
       <span>
         {crawled ? (
           <button type="button" className="link-button" onClick={onShowLinks}>
-            {node.linkCount} · {node.internalLinkCount} internal
+            {node.linkCount} ({node.internalLinkCount} internal)
           </button>
         ) : (
           <span className="muted small ellipsis" title={node.error ?? undefined}>

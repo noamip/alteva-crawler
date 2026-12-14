@@ -60,7 +60,7 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   const a = row('/a')
   expect(within(a).getByText('/a')).toHaveAttribute('title', 'https://example.com/a')
   expect(within(a).getByText('25.0%')).toBeInTheDocument()
-  expect(within(a).getByRole('button', { name: '4 · 3 internal' })).toBeInTheDocument()
+  expect(within(a).getByRole('button', { name: '4 (3 internal)' })).toBeInTheDocument()
   expect(within(a).getByText('1')).toBeInTheDocument() // children column: just the number
   expect(within(a).getByText('25.0%')).toHaveStyle({ '--ratio': '25.0%' })
   expect(within(row('/')).getByText('(start page)')).toBeInTheDocument()
@@ -123,7 +123,7 @@ test('opens a links panel with internal/external filter', async () => {
   )
   renderTree()
 
-  fireEvent.click(within(row('/a')).getByRole('button', { name: '4 · 3 internal' }))
+  fireEvent.click(within(row('/a')).getByRole('button', { name: '4 (3 internal)' }))
   const panel = await screen.findByRole('dialog', { name: 'Outgoing links' })
 
   expect(await within(panel).findByText('/x')).toHaveAttribute('href', 'https://example.com/x')
