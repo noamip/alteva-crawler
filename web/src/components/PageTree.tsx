@@ -143,11 +143,8 @@ const TreeRow = ({ node, origin, jobMaxDepth, expanded, canToggle, onToggle, onS
           </span>
         )}
         {childCount > 0 && (
-          <span
-            className="row-note"
-            title={`${childCount} new ${childCount === 1 ? 'page' : 'pages'} first discovered from this page`}
-          >
-            {childCount}
+          <span className="row-note" title="New pages first discovered from this page">
+            {childCount} {childCount === 1 ? 'child' : 'children'}
           </span>
         )}
         {stoppedAtMaxDepth && (

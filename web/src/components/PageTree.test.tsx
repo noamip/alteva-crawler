@@ -61,8 +61,8 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   expect(within(a).getByText('/a')).toHaveAttribute('title', 'https://example.com/a')
   expect(within(a).getByText('25.0%')).toBeInTheDocument()
   expect(within(a).getByRole('button', { name: '4 (3 internal)' })).toBeInTheDocument()
-  expect(within(a).getByText('1')).toHaveAttribute('title', '1 new page first discovered from this page')
-  expect(within(row('/')).getByText('3')).toHaveAttribute('title', '3 new pages first discovered from this page')
+  expect(within(a).getByText('1 child')).toHaveAttribute('title', 'New pages first discovered from this page')
+  expect(within(row('/')).getByText('3 children')).toHaveAttribute('title', 'New pages first discovered from this page')
   expect(screen.queryByText('Children')).not.toBeInTheDocument()
   expect(within(a).getByText('25.0%')).toHaveStyle({ '--ratio': '25.0%' })
   expect(within(row('/')).getByText('(start page)')).toBeInTheDocument()
@@ -95,7 +95,7 @@ test('clicking anywhere on an expandable row toggles it, but not its link', () =
   renderTree()
   expect(screen.queryByText('/a/b/c')).not.toBeInTheDocument()
 
-  fireEvent.click(within(row('/a/b')).getByText('1'))
+  fireEvent.click(within(row('/a/b')).getByText('1 child'))
   expect(screen.getByText('/a/b/c')).toBeInTheDocument()
 
   fireEvent.click(screen.getByText('/a/b'))
