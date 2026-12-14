@@ -91,6 +91,6 @@ public sealed class CrawlJob
         Status = status;
         StartedAt ??= now;
         CompletedAt = now;
-        FailureReason = failureReason;
+        FailureReason = Reason.Truncate(failureReason);
     }
 }

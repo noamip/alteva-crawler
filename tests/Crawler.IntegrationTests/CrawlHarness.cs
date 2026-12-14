@@ -56,7 +56,11 @@ public sealed class CrawlHarness(PostgresFixture postgres) : IPageQueue
         await using var db = postgres.CreateDbContext();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         var handler = new CrawlPageHandler(
-            db, new HttpPageFetcher(new HttpClient(Site)), TimeProvider.System, NullLogger<CrawlPageHandler>.Instance);
+            db,
+            new HttpPageFetcher(new HttpClient(Site)),
+            new JobCompletion(db, NullLogger<JobCompletion>.Instance),
+            TimeProvider.System,
+            NullLogger<CrawlPageHandler>.Instance);
         await handler.HandleAsync(message, this, CancellationToken.None);
         await transaction.CommitAsync();
     }

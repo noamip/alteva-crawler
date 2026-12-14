@@ -55,13 +55,15 @@ cd web && pnpm test         # UI tests
   (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
   redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
   `Location`, non-http targets).
-- **`tests/Crawler.IntegrationTests` (9)**: the real worker pipeline against **PostgreSQL in Testcontainers** (a
+- **`tests/Crawler.IntegrationTests` (13)**: the real worker pipeline against **PostgreSQL in Testcontainers** (a
   throwaway container on a random port, migrated from scratch — it never touches the docker-compose database) and a
   **local HTML fixture site** (`Fixtures/site`) served by a fake HTTP handler — no network. Covers: full crawl to max
   depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), a site with redirects
   (308 trailing slash, final URL as link base, redirect-target de-dup, loop failed, off-domain skipped), the **same message
   delivered twice, and three times concurrently, without duplicate rows or messages**, page limit, max depth 0, start
-  page failure fails the job, canceled job is not crawled, unknown page is rejected as poison.
+  page failure fails the job, canceled job is not crawled, unknown page is rejected as poison, and the **dead-letter
+  path through the real MassTransit consumers** (dead-lettered child → page `Failed`, job `Completed`; dead-lettered
+  start page → job `Failed`; unknown page ignored; redelivered fault is a no-op).
 - **`web` (18)**: Start Crawl validation (client and server field errors, navigation, `https://` default for URLs
   without a scheme); page tree columns, default
   expansion, path filter, expand/collapse all, crawl summary and page-limit warning, links panel with filter.
@@ -90,6 +92,8 @@ flowchart LR
     MQ --> W2["Worker 2"]
     W1 & W2 -- "page result + links + child pages<br/>+ outbox rows (one transaction)" --> DB
     MQ -. "poison / retries exhausted" .-> DLQ{{"crawl-page_error"}}
+    MQ -. "Fault of CrawlPageRequested" .-> FC["Fault consumer<br/>(page → Failed,<br/>job completes)"]
+    FC --> DB
 ```
 
 **One message per page.** Creating a job inserts the job, its root page (status `Queued`) and a `CrawlPageRequested`
@@ -221,10 +225,28 @@ Covered by integration tests: same message delivered twice in sequence, and thre
 
 MassTransit moves a message to **`crawl-page_error`** when the consumer throws a non-transient exception or retries are
 exhausted. The message keeps its body plus fault headers (exception type, message, stack trace, host). Examples:
-a message for a page that does not exist (`UnknownPageException`), a message that cannot be deserialized, or a database
-outage longer than the retry window. Messages there can be inspected in the RabbitMQ UI and moved back to `crawl-page`
-after the cause is fixed (the handler is idempotent, so replaying is safe). Verified manually by publishing a message
-with an unknown `pageId`: it went straight to `crawl-page_error` without retries.
+a message for a page that does not exist (`UnknownPageException`), a message that cannot be deserialized, a bug that
+throws while processing a page, or a database outage longer than the retry window.
+
+**Dead-lettered pages do not leave the job stuck.** MassTransit also publishes a `Fault<CrawlPageRequested>`, which the
+worker's **`CrawlPageFaultConsumer`** (queue `crawl-page-fault`) handles under the same job-row lock as the crawl
+handler:
+
+1. If the page is still `Queued`, mark it `Failed` with reason `Dead-lettered: <first exception message>`. If it is
+   no longer `Queued`, do nothing — a redelivered fault is harmless.
+2. If it was the **start page**, the job becomes `Failed` with the same reason.
+3. Otherwise run the same "no page left `Queued` → `Completed`" check as the crawl handler, so the rest of the job
+   finishes normally.
+4. A fault for an unknown job/page is logged and acknowledged (no exception, so no fault-of-a-fault).
+
+The fault consumer uses the same transient-only retry policy. Messages in `crawl-page_error` can still be inspected in
+the RabbitMQ UI. Moving one back to `crawl-page` is a no-op once its page is marked `Failed` (the handler only processes
+`Queued` pages); re-crawling it would need the page reset to `Queued` first (see "Next").
+
+Covered by integration tests that run the worker's real MassTransit consumers, retry policy and EF outbox on the
+in-memory transport against PostgreSQL: a child page whose processing always throws ends `Failed` while the job ends
+`Completed`; a failing start page fails the job; an unknown page is ignored; a redelivered fault changes nothing.
+Also verified live by publishing a message with an unknown `pageId` to RabbitMQ.
 
 ## SQL model and performance
 
@@ -274,7 +296,8 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 - **Authentication, multi-tenancy, API rate limiting.**
 
 **Next, with more time:**
-1. A stuck-job sweeper: re-publish (or fail) pages that stay `Queued` too long, e.g. after a message was dead-lettered.
+1. A safety-net sweeper for pages that stay `Queued` too long without any message (e.g. broker data loss of both the
+   message and its fault), and an admin action to reset a dead-lettered page to `Queued` and re-publish it.
 2. robots.txt, per-host concurrency limits and crawl delay.
 3. Server-sent events for progress instead of polling; show a live-growing tree while running.
 4. OpenTelemetry traces across API → broker → worker and metrics (pages/s, queue depth, failures).
@@ -286,8 +309,6 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 - The HTTP fetch runs inside the consumer's database transaction (MassTransit consumer outbox), so each in-flight
   message holds a database connection for up to ~30 s. With 8 concurrent messages per worker this is fine; at larger
   scale the fetch should move before the transaction.
-- If a message ends up in the DLQ, its page stays `Queued` and the job stays `Running` until the message is replayed
-  (see "Next" #1).
 - Cancel is cooperative: pages already being fetched finish, but no new pages are crawled and remaining ones are
   marked `Skipped` when their messages arrive.
 - `www.` is treated as the same site; other subdomains are external. URLs differing only by trailing slash or query

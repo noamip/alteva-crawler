@@ -1,8 +1,6 @@
 using Crawler.Contracts;
 using Crawler.Infrastructure.Persistence;
 using MassTransit;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Crawler.Worker.Crawling;
 
@@ -43,27 +41,11 @@ public sealed class CrawlPageConsumerDefinition : ConsumerDefinition<CrawlPageCo
         IRegistrationContext context)
     {
         // Retry only transient infrastructure failures. Anything else (or retries exhausted) is moved by
-        // MassTransit to the "crawl-page_error" dead-letter queue.
-        endpointConfigurator.UseMessageRetry(r =>
-        {
-            r.Exponential(5, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1));
-            r.Handle<NpgsqlException>(ex => ex.IsTransient);
-            r.Handle<DbUpdateException>(IsTransientOrDuplicate);
-            r.Handle<TimeoutException>();
-        });
+        // MassTransit to the "crawl-page_error" dead-letter queue, and a Fault<CrawlPageRequested> is published
+        // (handled by CrawlPageFaultConsumer).
+        endpointConfigurator.UseMessageRetry(TransientRetryPolicy.Configure);
 
         // Inbox (de-duplicates by MessageId) + outbox (published messages commit with the database changes).
         endpointConfigurator.UseEntityFrameworkOutbox<CrawlerDbContext>(context);
     }
-
-    /// <summary>
-    /// A unique-key violation means another delivery won a race; on retry the handler sees the page is no longer
-    /// queued and does nothing.
-    /// </summary>
-    private static bool IsTransientOrDuplicate(DbUpdateException ex) => ex.InnerException switch
-    {
-        PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } => true,
-        NpgsqlException npgsql => npgsql.IsTransient,
-        _ => false,
-    };
 }

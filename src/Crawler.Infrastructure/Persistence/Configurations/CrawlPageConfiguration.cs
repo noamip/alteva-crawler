@@ -1,3 +1,4 @@
+using Crawler.Domain;
 using Crawler.Domain.Jobs;
 using Crawler.Domain.Pages;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,7 @@ internal sealed class CrawlPageConfiguration : IEntityTypeConfiguration<CrawlPag
         builder.Property(p => p.UrlHash).HasMaxLength(32).IsFixedLength();
         builder.Property(p => p.FinalUrlHash).HasMaxLength(32).IsFixedLength();
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
-        builder.Property(p => p.Error).HasMaxLength(1024);
+        builder.Property(p => p.Error).HasMaxLength(Reason.MaxLength);
         builder.Ignore(p => p.IsRoot);
 
         builder.HasOne<CrawlJob>().WithMany().HasForeignKey(p => p.JobId).OnDelete(DeleteBehavior.Cascade);

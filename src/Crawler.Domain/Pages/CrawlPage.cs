@@ -75,7 +75,7 @@ public sealed class CrawlPage
         }
 
         Status = status;
-        Error = error;
+        Error = Reason.Truncate(error);
         ProcessedAt = now;
     }
 }

@@ -15,6 +15,7 @@ namespace Crawler.Worker.Crawling;
 public sealed class CrawlPageHandler(
     CrawlerDbContext db,
     IPageFetcher fetcher,
+    JobCompletion completion,
     TimeProvider clock,
     ILogger<CrawlPageHandler> logger)
 {
@@ -63,7 +64,7 @@ public sealed class CrawlPageHandler(
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        await CompleteJobIfDoneAsync(job, now, cancellationToken);
+        await completion.CompleteIfDoneAsync(job, now, cancellationToken);
     }
 
     /// <summary>Stores the fetch outcome on the page. Returns the link analysis when the page was crawled.</summary>
@@ -174,18 +175,5 @@ public sealed class CrawlPageHandler(
             job.MarkPageLimitReached();
             logger.LogWarning("Page limit of {MaxPages} reached, some links were not queued", job.MaxPages);
         }
-    }
-
-    private async Task CompleteJobIfDoneAsync(CrawlJob job, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (job.IsTerminal
-            || await db.Pages.AnyAsync(p => p.JobId == job.Id && p.Status == CrawlPageStatus.Queued, cancellationToken))
-        {
-            return;
-        }
-
-        job.Complete(now);
-        await db.SaveChangesAsync(cancellationToken);
-        logger.LogInformation("Job completed");
     }
 }
