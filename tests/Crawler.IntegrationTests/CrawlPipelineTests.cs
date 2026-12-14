@@ -169,6 +169,22 @@ public sealed class CrawlPipelineTests(PostgresFixture postgres)
         Assert.Contains("404", job.FailureReason);
     }
 
+    [Theory]
+    [InlineData("https://site.test/api/data.json", "Start page was not crawled: Not HTML (application/json)")]
+    [InlineData("https://site.test/offsite", "Start page was not crawled: Redirected off-domain to https://elsewhere.test/")]
+    public async Task Fails_the_job_when_the_start_page_is_skipped(string url, string expectedReason)
+    {
+        var harness = new CrawlHarness(postgres);
+        var root = await harness.CreateJobAsync(url);
+
+        await harness.RunToCompletionAsync(root);
+
+        var job = await harness.GetJobAsync(root.JobId);
+        Assert.Equal(CrawlJobStatus.Failed, job.Status);
+        Assert.Equal(expectedReason, job.FailureReason);
+        Assert.Equal(CrawlPageStatus.Skipped, Assert.Single(await harness.GetPagesAsync(root.JobId)).Status);
+    }
+
     [Fact]
     public async Task Canceled_job_does_not_crawl_further_pages()
     {

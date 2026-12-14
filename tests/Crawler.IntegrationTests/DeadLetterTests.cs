@@ -65,7 +65,7 @@ public sealed class DeadLetterTests(PostgresFixture postgres)
         var job = await WaitForTerminalJobAsync(root.JobId);
 
         Assert.Equal(CrawlJobStatus.Failed, job.Status);
-        Assert.Equal("Dead-lettered: Parser crashed on this page", job.FailureReason);
+        Assert.Equal("Start page could not be fetched: Dead-lettered: Parser crashed on this page", job.FailureReason);
     }
 
     [Fact]

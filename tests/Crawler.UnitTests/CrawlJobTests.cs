@@ -1,4 +1,6 @@
 using Crawler.Domain.Jobs;
+using Crawler.Domain.Links;
+using Crawler.Domain.Pages;
 
 namespace Crawler.UnitTests;
 
@@ -46,6 +48,64 @@ public class CrawlJobTests
     {
         var job = NewJob();
         Assert.True(job.TryCancel(DateTimeOffset.UtcNow));
+        Assert.Equal(CrawlJobStatus.Canceled, job.Status);
+    }
+
+    private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
+    private static CrawlPage StartPage(CrawlJob job) => CrawlPage.Discover(job.Id, null, new Uri(job.Url), 0, Now);
+
+    [Fact]
+    public void Skipped_start_page_fails_the_job_with_its_reason()
+    {
+        var job = NewJob();
+        var page = StartPage(job);
+        page.MarkSkipped(200, "Not HTML (application/json)", Now);
+
+        job.FailIfStartPageNotCrawled(page, Now);
+
+        Assert.Equal(CrawlJobStatus.Failed, job.Status);
+        Assert.Equal("Start page was not crawled: Not HTML (application/json)", job.FailureReason);
+    }
+
+    [Fact]
+    public void Failed_start_page_fails_the_job_with_its_reason()
+    {
+        var job = NewJob();
+        var page = StartPage(job);
+        page.MarkFailed(404, "HTTP 404", Now);
+
+        job.FailIfStartPageNotCrawled(page, Now);
+
+        Assert.Equal("Start page could not be fetched: HTTP 404", job.FailureReason);
+    }
+
+    [Fact]
+    public void Crawled_start_page_or_skipped_child_page_leaves_the_job_running()
+    {
+        var job = NewJob();
+        job.MarkRunning(Now);
+        var root = StartPage(job);
+        root.MarkCrawled(new Uri(job.Url), 200, PageLinkAnalyzer.Analyze(new Uri(job.Url), [], job.StartingHost), Now);
+        var child = CrawlPage.Discover(job.Id, root.Id, new Uri("https://example.com/a.pdf"), 1, Now);
+        child.MarkSkipped(200, "Not HTML (application/pdf)", Now);
+
+        job.FailIfStartPageNotCrawled(root, Now);
+        job.FailIfStartPageNotCrawled(child, Now);
+
+        Assert.Equal(CrawlJobStatus.Running, job.Status);
+    }
+
+    [Fact]
+    public void Start_page_skipped_after_cancel_keeps_the_job_canceled()
+    {
+        var job = NewJob();
+        job.TryCancel(Now);
+        var page = StartPage(job);
+        page.MarkSkipped(null, "Job is Canceled", Now);
+
+        job.FailIfStartPageNotCrawled(page, Now);
+
         Assert.Equal(CrawlJobStatus.Canceled, job.Status);
     }
 }

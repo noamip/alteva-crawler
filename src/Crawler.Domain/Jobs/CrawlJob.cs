@@ -1,4 +1,5 @@
 using Crawler.Domain.Links;
+using Crawler.Domain.Pages;
 
 namespace Crawler.Domain.Jobs;
 
@@ -64,6 +65,29 @@ public sealed class CrawlJob
     }
 
     public void MarkPageLimitReached() => PageLimitReached = true;
+
+    /// <summary>
+    /// A job is only useful if its start page was crawled: when the start page ends Failed or Skipped (not HTML,
+    /// off-domain or refused redirect, dead-lettered …), the whole job fails with the page's reason.
+    /// Does nothing for other pages or when the job already finished (e.g. canceled).
+    /// </summary>
+    public void FailIfStartPageNotCrawled(CrawlPage page, DateTimeOffset now)
+    {
+        if (!page.IsRoot || IsTerminal)
+        {
+            return;
+        }
+
+        switch (page.Status)
+        {
+            case CrawlPageStatus.Failed:
+                Fail($"Start page could not be fetched: {page.Error}", now);
+                break;
+            case CrawlPageStatus.Skipped:
+                Fail($"Start page was not crawled: {page.Error}", now);
+                break;
+        }
+    }
 
     public void Complete(DateTimeOffset now) => Finish(CrawlJobStatus.Completed, now, failureReason: null);
 

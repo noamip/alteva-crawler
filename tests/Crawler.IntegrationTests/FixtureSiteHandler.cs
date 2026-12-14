@@ -46,8 +46,12 @@ public sealed class FixtureSiteHandler : HttpMessageHandler
         }
 
         var content = new ByteArrayContent(await File.ReadAllBytesAsync(file, cancellationToken));
-        content.Headers.ContentType = new MediaTypeHeaderValue(
-            Path.GetExtension(file) == ".html" ? "text/html" : "application/pdf");
+        content.Headers.ContentType = new MediaTypeHeaderValue(Path.GetExtension(file) switch
+        {
+            ".html" => "text/html",
+            ".json" => "application/json",
+            _ => "application/pdf",
+        });
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request };
     }
 }

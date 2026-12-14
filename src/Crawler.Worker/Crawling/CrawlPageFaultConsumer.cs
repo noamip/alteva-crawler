@@ -9,7 +9,7 @@ namespace Crawler.Worker.Crawling;
 /// <summary>
 /// Handles crawl messages that ended in the dead-letter queue. Without this, the page would stay Queued and the job
 /// Running forever. Marks the page Failed (only if still Queued, so redelivered faults are harmless), fails the job if
-/// it was the start page, and otherwise completes the job when nothing is left to crawl.
+/// it was the start page (same rule as the crawl handler), and otherwise completes the job when nothing is left to crawl.
 /// </summary>
 public sealed class CrawlPageFaultConsumer(
     CrawlerDbContext db,
@@ -52,10 +52,7 @@ public sealed class CrawlPageFaultConsumer(
 
         var now = clock.GetUtcNow();
         page.MarkFailed(httpStatusCode: null, reason, now);
-        if (page.IsRoot && !job.IsTerminal)
-        {
-            job.Fail(reason, now);
-        }
+        job.FailIfStartPageNotCrawled(page, now);
 
         await db.SaveChangesAsync(cancellationToken);
         await completion.CompleteIfDoneAsync(job, now, cancellationToken);

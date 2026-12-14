@@ -50,18 +50,19 @@ dotnet test                 # unit + integration (integration needs Docker runni
 cd web && pnpm test         # UI tests
 ```
 
-- **`tests/Crawler.UnitTests` (70)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
+- **`tests/Crawler.UnitTests` (74)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
   default ports, credentials, non-http schemes), Domain Link Ratio, link de-duplication, HTML link extraction
   (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
   redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
   `Location`, non-http targets).
-- **`tests/Crawler.IntegrationTests` (13)**: the real worker pipeline against **PostgreSQL in Testcontainers** (a
+- **`tests/Crawler.IntegrationTests` (15)**: the real worker pipeline against **PostgreSQL in Testcontainers** (a
   throwaway container on a random port, migrated from scratch — it never touches the docker-compose database) and a
   **local HTML fixture site** (`Fixtures/site`) served by a fake HTTP handler — no network. Covers: full crawl to max
   depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), a site with redirects
   (308 trailing slash, final URL as link base, redirect-target de-dup, loop failed, off-domain skipped), the **same message
   delivered twice, and three times concurrently, without duplicate rows or messages**, page limit, max depth 0, start
-  page failure fails the job, canceled job is not crawled, unknown page is rejected as poison, and the **dead-letter
+  page failure fails the job, a skipped start page (JSON response, off-domain redirect) fails the job with
+  `Start page was not crawled: …`, canceled job is not crawled, unknown page is rejected as poison, and the **dead-letter
   path through the real MassTransit consumers** (dead-lettered child → page `Failed`, job `Completed`; dead-lettered
   start page → job `Failed`; unknown page ignored; redelivered fault is a no-op).
 - **`web` (18)**: Start Crawl validation (client and server field errors, navigation, `https://` default for URLs
@@ -153,7 +154,15 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
   408, 429, 5xx), 30 s total per page. No circuit breaker on purpose: a single shared breaker would let one broken
   site pause crawling for every job.
 - **Failures**: a page that still fails is stored as `Failed` with the reason (e.g. `HTTP 404`, `Timed out`) and the
-  crawl continues. If the **start page** fails, the job becomes `Failed` with a reason.
+  crawl continues.
+- **Start page not crawled → job `Failed`**: a job is only useful if its start page was crawled, so
+  - start page `Failed` (HTTP error, timeout, redirect loop, dead-lettered …) → job `Failed`:
+    `Start page could not be fetched: <page reason>`;
+  - start page `Skipped` (not HTML, off-domain redirect, refused HTTPS → HTTP redirect …) → job `Failed`:
+    `Start page was not crawled: <page reason>`, e.g. `Start page was not crawled: Not HTML (application/json)`.
+
+  The same rule (`CrawlJob.FailIfStartPageNotCrawled`) is applied by the crawl handler and the dead-letter fault
+  consumer. A start page skipped because the job was already canceled keeps the job `Canceled`.
 
 ### Redirect policy
 
@@ -169,6 +178,8 @@ The worker follows redirects itself (auto-redirect is off) so every hop can be c
 | HTTPS → HTTP to another host, or the upgraded URL redirects back to HTTP | `Skipped` — "Refused HTTPS → HTTP redirect to …" |
 | Redirect to a non-http(s) URL (`mailto:`, `ftp:` …) | `Skipped` — "Redirect to unsupported URL …" |
 | Redirect loop, more than 5 hops, or 3xx without `Location` | `Failed` with that reason. **Not retried**: it is a deterministic result, so the message completes normally (no message retry, no DLQ). |
+
+When the **start page** ends `Skipped` because of a redirect, the job fails (see "Start page not crawled" above).
 
 Why upgrade instead of refusing every HTTPS → HTTP redirect: a site that redirects its HTTPS pages to HTTP on the same
 host is almost always a misconfigured proxy that still serves the HTTPS URL. Refusing would lose those pages (40 of
@@ -234,7 +245,8 @@ handler:
 
 1. If the page is still `Queued`, mark it `Failed` with reason `Dead-lettered: <first exception message>`. If it is
    no longer `Queued`, do nothing — a redelivered fault is harmless.
-2. If it was the **start page**, the job becomes `Failed` with the same reason.
+2. If it was the **start page**, the job becomes `Failed` (`Start page could not be fetched: Dead-lettered: …`), the
+   same rule as in the crawl handler.
 3. Otherwise run the same "no page left `Queued` → `Completed`" check as the crawl handler, so the rest of the job
    finishes normally.
 4. A fault for an unknown job/page is logged and acknowledged (no exception, so no fault-of-a-fault).

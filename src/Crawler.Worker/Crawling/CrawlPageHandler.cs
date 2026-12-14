@@ -58,6 +58,7 @@ public sealed class CrawlPageHandler(
 
         job.MarkRunning(now);
         var analysis = await RecordResultAsync(job, page, fetchResult, now, cancellationToken);
+        job.FailIfStartPageNotCrawled(page, now);
         if (analysis is not null && page.Depth < job.MaxDepth)
         {
             await QueueChildPagesAsync(job, page, analysis, queue, now, cancellationToken);
@@ -105,11 +106,6 @@ public sealed class CrawlPageHandler(
             case FetchFailed failed:
                 page.MarkFailed(failed.StatusCode, failed.Reason, now);
                 logger.LogWarning("Page failed: {Reason}", failed.Reason);
-                if (page.IsRoot)
-                {
-                    job.Fail($"Start page could not be fetched: {failed.Reason}", now);
-                }
-
                 return null;
 
             default:
