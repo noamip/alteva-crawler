@@ -44,6 +44,18 @@ public class CrawlJobTests
     }
 
     [Fact]
+    public void Cancel_while_pending_leaves_StartedAt_null()
+    {
+        var job = NewJob();
+
+        Assert.True(job.TryCancel(Now));
+
+        Assert.Equal(CrawlJobStatus.Canceled, job.Status);
+        Assert.Null(job.StartedAt);
+        Assert.Equal(Now, job.CompletedAt);
+    }
+
+    [Fact]
     public void Can_cancel_a_pending_job()
     {
         var job = NewJob();

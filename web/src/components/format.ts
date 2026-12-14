@@ -19,12 +19,13 @@ export function formatDuration(ms: number): string {
 
 type JobTimes = Pick<Job, 'status' | 'createdAt' | 'startedAt' | 'completedAt'>
 
-/** "Created 14:05:09 · started +1s · took 12s" (or "running 4s" / "waiting to start"). */
+/** "Created 14:05:09 · started +1s · took 12s" (or "running 4s" / "waiting to start" / "not started"). */
 export function describeTimeline(job: JobTimes, now: number = Date.now()): string {
   const created = Date.parse(job.createdAt)
   const parts = [`Created ${formatTime(job.createdAt)}`]
   if (!job.startedAt) {
-    parts.push('waiting to start')
+    // A job canceled or failed before any page was processed finishes without ever starting.
+    parts.push(job.completedAt ? 'not started' : 'waiting to start')
     return parts.join(' · ')
   }
 

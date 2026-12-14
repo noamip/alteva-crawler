@@ -50,7 +50,7 @@ dotnet test                 # unit + integration (integration needs Docker runni
 cd web && pnpm test         # UI tests
 ```
 
-- **`tests/Crawler.UnitTests` (75)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
+- **`tests/Crawler.UnitTests` (76)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
   default ports, credentials, non-http schemes), Domain Link Ratio, link de-duplication, HTML link extraction
   (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
   redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
@@ -65,9 +65,10 @@ cd web && pnpm test         # UI tests
   `Start page was not crawled: …`, canceled job is not crawled, unknown page is rejected as poison, and the **dead-letter
   path through the real MassTransit consumers** (dead-lettered child → page `Failed`, job `Completed`; dead-lettered
   start page → job `Failed`; unknown page ignored; redelivered fault is a no-op).
-- **`web` (18)**: Start Crawl validation (client and server field errors, navigation, `https://` default for URLs
-  without a scheme); page tree columns, default
-  expansion, path filter, expand/collapse all, crawl summary and page-limit warning, links panel with filter.
+- **`web` (32)**: Start Crawl validation (client and server field errors, navigation); `url` (`https://` default for
+  URLs without a scheme, rejected schemes); page tree (columns, default expansion, path filter, expand/collapse all,
+  child counts, max-depth label, links panel with filter); crawl summary and page-limit warning; `format` (durations
+  and the job timeline, including a job that finished without starting); `CopyButton` (copy and clipboard failure).
 - **CI** (`.github/workflows/ci.yml`): .NET build + all tests, web lint + test + build, `docker compose build`.
 
 ## Screenshots
@@ -138,6 +139,7 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
   (`/a` and `/a/` can be different resources).
 - **Outgoing links** are the distinct normalized `href`s of `<a>` and `<area>` elements. `mailto:`, `tel:`,
   `javascript:` and other non-http(s) links are ignored and do not count toward the ratio.
+- A fragment-only link such as `#top` resolves to the page's own URL, so it counts as one internal link (a self-link).
 - **Starting domain** = host of the job URL. A leading `www.` is ignored, so `example.com` and `www.example.com` are
   the same site; subdomains such as `blog.example.com` are external. Same-site links are queued under the starting
   host so a page reachable via both hosts is crawled once.
@@ -151,8 +153,8 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
   a warning.
 - **Redirects**: see [Redirect policy](#redirect-policy).
 - **HTTP**: 10 s per attempt, up to 2 retries with exponential backoff + jitter on transient failures (network errors,
-  408, 429, 5xx), 30 s total per page. No circuit breaker on purpose: a single shared breaker would let one broken
-  site pause crawling for every job.
+  408, 429, 5xx), 30 s per request; with up to 5 redirect hops a page can take longer. No circuit breaker on purpose:
+  a single shared breaker would let one broken site pause crawling for every job.
 - **Failures**: a page that still fails is stored as `Failed` with the reason (e.g. `HTTP 404`, `Timed out`) and the
   crawl continues.
 - **Start page not crawled → job `Failed`**: a job is only useful if its start page was crawled, so
@@ -294,6 +296,8 @@ page_links  (id PK, page_id FK, url, url_hash, is_internal)
   `JobId`, `PageId`, `Url` and `Depth` as scope fields; API logs carry `JobId`. The `JobId` is also the MassTransit `CorrelationId`.
 - **Health checks** on API and worker: `/health/live` and `/health/ready` (PostgreSQL + RabbitMQ). Docker Compose uses
   them to start the workers and UI only when the API is ready.
+- **Worker health**: the worker's port isn't published to the host (2 replicas). `docker compose ps` shows each worker
+  (healthy) via its `/health/ready` probe; from source: http://localhost:5081/health/ready.
 
 ## What I implemented first, what I cut, what's next
 
@@ -329,7 +333,8 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 ## Known limitations and assumptions
 
 - The HTTP fetch runs inside the consumer's database transaction (MassTransit consumer outbox), so each in-flight
-  message holds a database connection for up to ~30 s. With 8 concurrent messages per worker this is fine; at larger
+  message holds a database connection while its page is fetched: 30 s per request; with up to 5 redirect hops a page
+  can take longer. With 8 concurrent messages per worker this is fine; at larger
   scale the fetch should move before the transaction.
 - Cancel is cooperative: pages already being fetched finish, but no new pages are crawled and remaining ones are
   marked `Skipped` when their messages arrive.

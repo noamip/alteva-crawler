@@ -31,3 +31,9 @@ test('describes a running and a pending job', () => {
   const pending = describeTimeline({ status: 'Pending', createdAt: at(0), startedAt: null, completedAt: null })
   expect(pending).toMatch(/ · waiting to start$/)
 })
+
+test('describes a job that finished without starting (canceled while pending)', () => {
+  const line = describeTimeline({ status: 'Canceled', createdAt: at(0), startedAt: null, completedAt: at(3) })
+  expect(line).toMatch(TIME)
+  expect(line).toMatch(/ · not started$/)
+})

@@ -114,8 +114,8 @@ public sealed class CrawlJob
             throw new InvalidOperationException($"Job {Id} is already {Status}.");
         }
 
+        // StartedAt is only set by MarkRunning: a job canceled (or failed) before any page was processed never started.
         Status = status;
-        StartedAt ??= now;
         CompletedAt = now;
         FailureReason = Reason.Truncate(failureReason);
     }
