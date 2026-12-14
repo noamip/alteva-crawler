@@ -40,6 +40,15 @@ public sealed class CrawlJob
 
     public bool IsSameSite(Uri url) => UrlNormalizer.IsSameSite(url, StartingHost);
 
+    /// <summary>
+    /// Maps a same-site URL onto the starting host (e.g. www.example.com/a → example.com/a) so that one page
+    /// reachable under both hosts is queued only once.
+    /// </summary>
+    public Uri ToCrawlUrl(Uri sameSiteUrl) =>
+        string.Equals(sameSiteUrl.Host, StartingHost, StringComparison.OrdinalIgnoreCase)
+            ? sameSiteUrl
+            : new UriBuilder(sameSiteUrl) { Host = StartingHost }.Uri;
+
     public void MarkRunning(DateTimeOffset now)
     {
         if (Status != CrawlJobStatus.Pending)

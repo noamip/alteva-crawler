@@ -110,7 +110,12 @@ public sealed class CrawlPageHandler(
     private async Task QueueChildPagesAsync(
         CrawlJob job, CrawlPage parent, PageLinkAnalysis analysis, IPageQueue queue, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var candidates = analysis.Links.Where(l => l.IsInternal).Select(l => (l.Url, Hash: UrlHash.Of(l.Url))).ToList();
+        var candidates = analysis.Links
+            .Where(l => l.IsInternal)
+            .Select(l => job.ToCrawlUrl(l.Url))
+            .DistinctBy(url => url.AbsoluteUri)
+            .Select(url => (Url: url, Hash: UrlHash.Of(url)))
+            .ToList();
         if (candidates.Count == 0)
         {
             return;
