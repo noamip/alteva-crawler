@@ -19,6 +19,9 @@ public sealed class CrawlJob
     public DateTimeOffset? CompletedAt { get; private set; }
     public string? FailureReason { get; private set; }
 
+    /// <summary>True when internal links were left uncrawled because the job hit <see cref="MaxPages"/>.</summary>
+    public bool PageLimitReached { get; private set; }
+
     public bool IsTerminal => Status is CrawlJobStatus.Completed or CrawlJobStatus.Failed or CrawlJobStatus.Canceled;
 
     public static CrawlJob Create(Uri normalizedUrl, int maxDepth, int maxPages, DateTimeOffset now)
@@ -59,6 +62,8 @@ public sealed class CrawlJob
         Status = CrawlJobStatus.Running;
         StartedAt = now;
     }
+
+    public void MarkPageLimitReached() => PageLimitReached = true;
 
     public void Complete(DateTimeOffset now) => Finish(CrawlJobStatus.Completed, now, failureReason: null);
 

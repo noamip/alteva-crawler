@@ -22,6 +22,7 @@ public sealed class CrawlPipelineTests(PostgresFixture postgres)
         Assert.Equal(CrawlJobStatus.Completed, job.Status);
         Assert.NotNull(job.StartedAt);
         Assert.NotNull(job.CompletedAt);
+        Assert.False(job.PageLimitReached);
 
         var pages = (await harness.GetPagesAsync(root.JobId)).ToDictionary(p => p.Url);
         Assert.Equal(
@@ -98,7 +99,9 @@ public sealed class CrawlPipelineTests(PostgresFixture postgres)
         await harness.RunToCompletionAsync(root);
 
         Assert.Equal(3, (await harness.GetPagesAsync(root.JobId)).Count);
-        Assert.Equal(CrawlJobStatus.Completed, (await harness.GetJobAsync(root.JobId)).Status);
+        var job = await harness.GetJobAsync(root.JobId);
+        Assert.Equal(CrawlJobStatus.Completed, job.Status);
+        Assert.True(job.PageLimitReached);
     }
 
     [Fact]

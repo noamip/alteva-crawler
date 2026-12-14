@@ -143,6 +143,7 @@ public sealed class CrawlPageHandler(
 
         if (newPages.Count < candidates.Count - knownSet.Count)
         {
+            job.MarkPageLimitReached();
             logger.LogWarning("Page limit of {MaxPages} reached, some links were not queued", job.MaxPages);
         }
     }

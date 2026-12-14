@@ -23,6 +23,7 @@ export const jobSchema = z.object({
   startedAt: optionalTimestamp,
   completedAt: optionalTimestamp,
   failureReason: z.string().nullable(),
+  pageLimitReached: z.boolean(),
   pages: z.object({
     total: z.number(),
     queued: z.number(),

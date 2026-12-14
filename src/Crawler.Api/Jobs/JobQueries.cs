@@ -24,7 +24,7 @@ public sealed class JobQueries(CrawlerDbContext db)
 
         return new JobDto(
             job.Id, job.Url, job.Status, job.MaxDepth, job.MaxPages,
-            job.CreatedAt, job.StartedAt, job.CompletedAt, job.FailureReason,
+            job.CreatedAt, job.StartedAt, job.CompletedAt, job.FailureReason, job.PageLimitReached,
             new PageCounts(
                 counts.Values.Sum(),
                 Count(CrawlPageStatus.Queued),

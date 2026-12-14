@@ -1,162 +1,184 @@
-import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { jobsApi, type PageNode } from '../api/jobs.ts'
+import type { Job, PageNode } from '../api/jobs.ts'
 import { formatRatio } from './format.ts'
-import { ErrorMessage, Loading } from './QueryState.tsx'
+import { LinksDrawer } from './LinksDrawer.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
+import { displayUrl, matchingWithAncestors, summarize, walk } from './tree.ts'
 
 /** Levels shown expanded when the tree first renders: the root and its children. */
 const DEFAULT_EXPANDED_DEPTH = 1
+const INDENT_PX = 20
 
-function collect(node: PageNode, keep: (n: PageNode) => boolean, ids: string[] = []): string[] {
-  if (keep(node)) ids.push(node.pageId)
-  node.children.forEach((child) => collect(child, keep, ids))
+function expandableIds(root: PageNode, maxDepth = Infinity) {
+  const ids: string[] = []
+  walk(root, (node) => {
+    if (node.children.length > 0 && node.depth <= maxDepth) ids.push(node.pageId)
+  })
   return ids
 }
 
-function treeStats(node: PageNode): { pages: number; depth: number } {
-  return node.children.reduce(
-    (acc, child) => {
-      const sub = treeStats(child)
-      return { pages: acc.pages + sub.pages, depth: Math.max(acc.depth, sub.depth) }
-    },
-    { pages: 1, depth: node.depth },
-  )
-}
+export function PageTree({ job, root }: { job: Job; root: PageNode }) {
+  const origin = useMemo(() => new URL(root.url).origin, [root])
+  const summary = useMemo(() => summarize(root), [root])
+  const [expanded, setExpanded] = useState(() => new Set(expandableIds(root, DEFAULT_EXPANDED_DEPTH)))
+  const [query, setQuery] = useState('')
+  const [linksFor, setLinksFor] = useState<PageNode | null>(null)
 
-/** Shows same-origin URLs as path + query so the hierarchy is readable; other URLs stay absolute. */
-function displayUrl(url: string, origin: string) {
-  try {
-    const parsed = new URL(url)
-    return parsed.origin === origin ? `${parsed.pathname}${parsed.search}` : url
-  } catch {
-    return url
-  }
-}
-
-interface TreeContext {
-  jobId: string
-  origin: string
-  expanded: Set<string>
-  toggle: (pageId: string) => void
-}
-
-export function PageTree({ jobId, root }: { jobId: string; root: PageNode }) {
-  const expandable = useMemo(() => collect(root, (n) => n.children.length > 0), [root])
-  const stats = useMemo(() => treeStats(root), [root])
-  const [expanded, setExpanded] = useState(
-    () => new Set(collect(root, (n) => n.children.length > 0 && n.depth < DEFAULT_EXPANDED_DEPTH + 1)),
+  const filtering = query.trim().length > 0
+  const matches = useMemo(
+    () => (filtering ? matchingWithAncestors(root, query, origin) : null),
+    [filtering, root, query, origin],
   )
 
-  const context: TreeContext = {
-    jobId,
-    origin: new URL(root.url).origin,
-    expanded,
-    toggle: (pageId) =>
-      setExpanded((current) => {
-        const next = new Set(current)
-        if (!next.delete(pageId)) next.add(pageId)
-        return next
-      }),
+  // Rows in display order: while filtering, show every match with its ancestors; otherwise follow expansion state.
+  const rows: PageNode[] = []
+  const addRows = (node: PageNode) => {
+    if (matches && !matches.has(node.pageId)) return
+    rows.push(node)
+    if (matches || expanded.has(node.pageId)) node.children.forEach(addRows)
   }
+  addRows(root)
+
+  const toggle = (pageId: string) =>
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (!next.delete(pageId)) next.add(pageId)
+      return next
+    })
 
   return (
     <>
+      <TreeSummaryBar job={job} summary={summary} />
+
       <div className="tree-toolbar">
-        <span className="muted small">
-          {stats.pages} pages · {stats.depth + 1} levels · paths relative to {context.origin}
-        </span>
-        <button type="button" onClick={() => setExpanded(new Set(expandable))}>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter pages by path…"
+          aria-label="Filter pages by path"
+        />
+        <button type="button" onClick={() => setExpanded(new Set(expandableIds(root)))} disabled={filtering}>
           Expand all
         </button>
-        <button type="button" onClick={() => setExpanded(new Set())}>
+        <button type="button" onClick={() => setExpanded(new Set())} disabled={filtering}>
           Collapse all
         </button>
       </div>
-      <ul className="tree" role="tree">
-        <PageTreeNode node={root} context={context} />
-      </ul>
+
+      <div className="tree-scroll">
+        <div className="tree-grid" role="tree" aria-label="Discovered pages">
+          <div className="tree-row tree-head" aria-hidden="true">
+            <span>Page (paths relative to {origin})</span>
+            <span>Status</span>
+            <span className="num">DLR</span>
+            <span>Links</span>
+            <span>Children</span>
+          </div>
+          {rows.map((node) => (
+            <TreeRow
+              key={node.pageId}
+              node={node}
+              origin={origin}
+              expanded={matches !== null || expanded.has(node.pageId)}
+              canToggle={!filtering}
+              onToggle={() => toggle(node.pageId)}
+              onShowLinks={() => setLinksFor(node)}
+            />
+          ))}
+          {rows.length === 0 && <p className="muted small tree-empty">No pages match “{query.trim()}”.</p>}
+        </div>
+      </div>
+
+      {linksFor && <LinksDrawer jobId={job.jobId} page={linksFor} origin={origin} onClose={() => setLinksFor(null)} />}
     </>
   )
 }
 
-function PageTreeNode({ node, context }: { node: PageNode; context: TreeContext }) {
-  const [showLinks, setShowLinks] = useState(false)
-  const hasChildren = node.children.length > 0
-  const expanded = context.expanded.has(node.pageId)
+interface TreeRowProps {
+  node: PageNode
+  origin: string
+  expanded: boolean
+  canToggle: boolean
+  onToggle: () => void
+  onShowLinks: () => void
+}
+
+function TreeRow({ node, origin, expanded, canToggle, onToggle, onShowLinks }: TreeRowProps) {
+  const childCount = node.children.length
+  const crawled = node.status === 'Crawled'
 
   return (
-    <li role="treeitem" aria-expanded={hasChildren ? expanded : undefined}>
-      <div className="tree-row">
+    <div
+      className="tree-row"
+      role="treeitem"
+      aria-level={node.depth + 1}
+      aria-expanded={childCount > 0 ? expanded : undefined}
+    >
+      <span className="cell-page" style={{ paddingLeft: node.depth * INDENT_PX }}>
         <button
           type="button"
           className="tree-toggle"
-          onClick={() => context.toggle(node.pageId)}
-          disabled={!hasChildren}
-          aria-label={hasChildren ? `${expanded ? 'Collapse' : 'Expand'} ${node.url}` : undefined}
+          onClick={onToggle}
+          disabled={childCount === 0 || !canToggle}
+          aria-label={childCount > 0 ? `${expanded ? 'Collapse' : 'Expand'} ${node.url}` : undefined}
         >
-          {hasChildren ? (expanded ? '▾' : '▸') : '•'}
+          {childCount > 0 ? (expanded ? '▾' : '▸') : ''}
         </button>
-        <span className="depth" title={`Depth ${node.depth}`}>
-          d{node.depth}
-        </span>
-        <a href={node.url} target="_blank" rel="noreferrer" className="tree-url" title={node.url}>
-          {displayUrl(node.url, context.origin)}
+        <a href={node.url} target="_blank" rel="noreferrer" className="ellipsis" title={node.url}>
+          {displayUrl(node.url, origin)}
         </a>
-        <StatusBadge status={node.status} />
-        {node.status === 'Crawled' ? (
-          <>
-            <span className="metric" title="Domain Link Ratio = internal links / all outgoing links">
-              DLR {formatRatio(node.domainLinkRatio)}
-            </span>
-            <button type="button" className="link-button" onClick={() => setShowLinks((s) => !s)}>
-              {node.internalLinkCount}/{node.linkCount} links
-            </button>
-          </>
+      </span>
+      <span>{!crawled && <StatusBadge status={node.status} title={node.error ?? undefined} />}</span>
+      <span className="num">{crawled ? formatRatio(node.domainLinkRatio) : '—'}</span>
+      <span>
+        {crawled ? (
+          <button type="button" className="link-button" onClick={onShowLinks}>
+            {node.linkCount} · {node.internalLinkCount} internal
+          </button>
         ) : (
-          node.error && <span className="muted small">{node.error}</span>
-        )}
-        {hasChildren && !expanded && (
-          <span className="muted small">
-            {node.children.length} {node.children.length === 1 ? 'child' : 'children'}
+          <span className="muted small ellipsis" title={node.error ?? undefined}>
+            {node.error ?? '—'}
           </span>
         )}
-      </div>
-      {showLinks && <PageLinksList jobId={context.jobId} pageId={node.pageId} />}
-      {hasChildren && expanded && (
-        <ul role="group">
-          {node.children.map((child) => (
-            <PageTreeNode key={child.pageId} node={child} context={context} />
-          ))}
-        </ul>
-      )}
-    </li>
+      </span>
+      <span className="muted small">
+        {childCount > 0 ? `${childCount} ${childCount === 1 ? 'child' : 'children'}` : ''}
+      </span>
+    </div>
   )
 }
 
-function PageLinksList({ jobId, pageId }: { jobId: string; pageId: string }) {
-  const links = useQuery({
-    queryKey: ['jobs', jobId, 'pages', pageId, 'links'],
-    queryFn: () => jobsApi.pageLinks(jobId, pageId),
-    staleTime: Infinity,
-  })
-
-  if (links.isPending) return <Loading label="Loading links…" />
-  if (links.isError) return <ErrorMessage error={links.error} />
-  if (links.data.length === 0) return <p className="muted small links">No outgoing links.</p>
-
+function TreeSummaryBar({ job, summary }: { job: Job; summary: ReturnType<typeof summarize> }) {
   return (
-    <ul className="links">
-      {links.data.map((link) => (
-        <li key={link.url}>
-          <span className={link.isInternal ? 'tag tag-internal' : 'tag tag-external'}>
-            {link.isInternal ? 'internal' : 'external'}
-          </span>{' '}
-          <a href={link.url} target="_blank" rel="noreferrer">
-            {link.url}
-          </a>
-        </li>
-      ))}
-    </ul>
+    <>
+      {job.pageLimitReached && (
+        <p className="warning" role="status">
+          Stopped at max pages limit ({job.maxPages}). Some internal links were not crawled.
+        </p>
+      )}
+      <dl className="summary-bar">
+        <div>
+          <dt>Pages crawled</dt>
+          <dd>{summary.crawled}</dd>
+        </div>
+        <div>
+          <dt>Failed / skipped</dt>
+          <dd>
+            {summary.failed} / {summary.skipped}
+          </dd>
+        </div>
+        <div>
+          <dt>Max depth reached</dt>
+          <dd>
+            {summary.maxDepthReached} of {job.maxDepth}
+          </dd>
+        </div>
+        <div>
+          <dt>Average DLR</dt>
+          <dd>{summary.averageRatio === null ? '—' : formatRatio(summary.averageRatio)}</dd>
+        </div>
+      </dl>
+    </>
   )
 }

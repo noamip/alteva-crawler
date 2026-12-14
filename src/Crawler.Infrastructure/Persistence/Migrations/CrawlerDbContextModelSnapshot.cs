@@ -50,6 +50,10 @@ namespace Crawler.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("max_pages");
 
+                    b.Property<bool>("PageLimitReached")
+                        .HasColumnType("boolean")
+                        .HasColumnName("page_limit_reached");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");

@@ -90,7 +90,7 @@ export function JobDetailsPage() {
           <h2>Discovered pages</h2>
           {tree.isPending && <Loading label="Loading page tree…" />}
           {tree.isError && <ErrorMessage error={tree.error} />}
-          {tree.data && <PageTree jobId={jobId} root={tree.data} />}
+          {tree.data && <PageTree job={data} root={tree.data} />}
         </section>
       )}
     </>

@@ -19,6 +19,7 @@ public sealed record JobDto(
     DateTimeOffset? StartedAt,
     DateTimeOffset? CompletedAt,
     string? FailureReason,
+    bool PageLimitReached,
     PageCounts Pages);
 
 public sealed record JobSummaryDto(

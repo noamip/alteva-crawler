@@ -58,16 +58,19 @@ cd web && pnpm test         # UI tests
   depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), the **same message
   delivered twice, and three times concurrently, without duplicate rows or messages**, page limit, max depth 0, start
   page failure fails the job, canceled job is not crawled, unknown page is rejected as poison.
-- **`web` (5)**: Start Crawl validation (client and server field errors, navigation) and the page tree (default expansion, paths, expand/collapse all).
+- **`web` (9)**: Start Crawl validation (client and server field errors, navigation); page tree columns, default
+  expansion, path filter, expand/collapse all, crawl summary and page-limit warning, links panel with filter.
 - **CI** (`.github/workflows/ci.yml`): .NET build + all tests, web lint + test + build, `docker compose build`.
 
 ## Screenshots
 
-| Start crawl (validation) | Job details: completed, with page tree |
+| Start crawl (validation) | Page tree with crawl summary (this crawl hit the 200-page limit) |
 |---|---|
-| ![Validation](docs/images/validation.png) | ![Job details](docs/images/job-completed.png) |
-| **Outgoing links of a page** | **History** |
-| ![Page links](docs/images/page-links.png) | ![History](docs/images/history.png) |
+| ![Validation](docs/images/validation.png) | ![Page tree](docs/images/job-completed.png) |
+| **Outgoing links panel (All / Internal / External)** | **Filtering the tree by path** |
+| ![Page links](docs/images/page-links.png) | ![Tree filter](docs/images/tree-filter.png) |
+| **History** | |
+| ![History](docs/images/history.png) | |
 | **API (Swagger UI)** | |
 | ![Swagger](docs/images/swagger.png) | |
 
@@ -108,7 +111,7 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
 | Method | Path | Result |
 |---|---|---|
 | `POST` | `/api/jobs` | Body `{ "url": "https://example.com", "maxDepth": 2 }` (`maxDepth` optional, default 2, max 5). **202** + `Location` + `{ "jobId" }`. **400** with field errors. |
-| `GET` | `/api/jobs/{jobId}` | Status, timestamps, failure reason and progress `pages { total, queued, crawled, skipped, failed }`. **404** if unknown. Polled by the UI. |
+| `GET` | `/api/jobs/{jobId}` | Status, timestamps, failure reason, `pageLimitReached` and progress `pages { total, queued, crawled, skipped, failed }`. **404** if unknown. Polled by the UI. |
 | `GET` | `/api/jobs/{jobId}/tree` | Nested page tree: URL, depth, status, HTTP status, link counts, `domainLinkRatio`, error, `children`. |
 | `GET` | `/api/jobs/{jobId}/pages/{pageId}/links` | Outgoing links of one page: `[{ url, isInternal }]` (loaded on demand by the UI). |
 | `GET` | `/api/jobs?page=1&pageSize=20` | History, newest first: `{ items, page, pageSize, totalCount }`. `pageSize` 1–100. |
@@ -132,7 +135,8 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
 - **HTML only**: pages whose `Content-Type` is not `text/html` / `application/xhtml+xml` are marked `Skipped`
   (the body is not downloaded). HTML bodies are read up to 2 MB.
 - **Limits**: max **200 pages per job** (configurable `Crawl:MaxPagesPerJob`; skipped and failed pages count), max
-  depth 5 per request. Redirects are followed (max 5); a page that redirects to another site is `Skipped`.
+  depth 5 per request. When the limit drops internal links, the job records `pageLimitReached = true` and the UI shows
+  a warning. Redirects are followed (max 5); a page that redirects to another site is `Skipped`.
 - **HTTP**: 10 s per attempt, up to 2 retries with exponential backoff + jitter on transient failures (network errors,
   408, 429, 5xx), 30 s total per page. No circuit breaker on purpose: a single shared breaker would let one broken
   site pause crawling for every job.
@@ -198,7 +202,8 @@ with an unknown `pageId`: it went straight to `crawl-page_error` without retries
 ## SQL model and performance
 
 ```
-crawl_jobs  (id PK, url, starting_host, max_depth, max_pages, status, created_at, started_at, completed_at, failure_reason)
+crawl_jobs  (id PK, url, starting_host, max_depth, max_pages, status, page_limit_reached, created_at, started_at,
+             completed_at, failure_reason)
 crawl_pages (id PK, job_id FK, parent_page_id FK → crawl_pages, url, url_hash, depth, status, http_status_code,
              link_count, internal_link_count, domain_link_ratio, error, discovered_at, processed_at)
 page_links  (id PK, page_id FK, url, url_hash, is_internal)
