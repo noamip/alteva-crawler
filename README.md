@@ -55,7 +55,8 @@ cd web && pnpm test         # UI tests
   (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
   redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
   `Location`, non-http targets).
-- **`tests/Crawler.IntegrationTests` (9)**: the real worker pipeline against **PostgreSQL in Testcontainers** and a
+- **`tests/Crawler.IntegrationTests` (9)**: the real worker pipeline against **PostgreSQL in Testcontainers** (a
+  throwaway container on a random port, migrated from scratch — it never touches the docker-compose database) and a
   **local HTML fixture site** (`Fixtures/site`) served by a fake HTTP handler — no network. Covers: full crawl to max
   depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), a site with redirects
   (308 trailing slash, final URL as link base, redirect-target de-dup, loop failed, off-domain skipped), the **same message
