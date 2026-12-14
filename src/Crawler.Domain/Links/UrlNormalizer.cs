@@ -1,23 +1,40 @@
+using System.Text.RegularExpressions;
+
 namespace Crawler.Domain.Links;
 
 /// <summary>
 /// Turns raw hrefs into canonical absolute http(s) URLs so the same page is recognized
 /// no matter how it was linked.
 /// </summary>
-public static class UrlNormalizer
+public static partial class UrlNormalizer
 {
-    /// <summary>Parses user input such as "https://example.com/a#top" into a normalized absolute URL.</summary>
+    /// <summary>
+    /// Parses a URL typed by a user, e.g. "https://example.com/a#top" or just "example.com/a".
+    /// Input without a scheme is treated as https; any scheme other than http(s) is rejected.
+    /// </summary>
     public static bool TryNormalizeAbsolute(string? input, out Uri normalized)
     {
         normalized = null!;
-        if (string.IsNullOrWhiteSpace(input)
-            || !Uri.TryCreate(input.Trim(), UriKind.Absolute, out var uri))
+        if (string.IsNullOrWhiteSpace(input))
         {
             return false;
         }
 
-        return TryNormalize(uri, out normalized);
+        var candidate = input.Trim();
+        if (!ExplicitScheme().IsMatch(candidate))
+        {
+            candidate = "https://" + candidate.TrimStart('/');
+        }
+
+        return Uri.TryCreate(candidate, UriKind.Absolute, out var uri) && TryNormalize(uri, out normalized);
     }
+
+    /// <summary>
+    /// "scheme:" at the start, e.g. "https://", "mailto:", "javascript:". A colon followed by digits is a port
+    /// ("localhost:8080"), not a scheme.
+    /// </summary>
+    [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9+.\-]*:(?!\d)")]
+    private static partial Regex ExplicitScheme();
 
     /// <summary>
     /// Resolves an href found on a page against the page's base URL.

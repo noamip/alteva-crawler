@@ -51,7 +51,7 @@ public static class JobEndpoints
         }
         else if (!UrlNormalizer.TryNormalizeAbsolute(request.Url, out _))
         {
-            errors["url"] = ["URL must be an absolute http:// or https:// address."];
+            errors["url"] = ["Enter a web address such as example.com or https://example.com (http and https only)."];
         }
 
         var maxAllowedDepth = options.Value.MaxAllowedDepth;

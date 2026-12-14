@@ -3,18 +3,15 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError, type FieldErrors } from '../api/client.ts'
 import { jobsApi } from '../api/jobs.ts'
+import { toCrawlUrl } from '../api/url.ts'
 import { ErrorMessage } from '../components/QueryState.tsx'
 
 const MAX_DEPTH = 5
 
 function validate(url: string, maxDepth: string): FieldErrors {
   const errors: FieldErrors = {}
-  try {
-    const parsed = new URL(url.trim())
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') errors.url = ['Use an http:// or https:// URL.']
-  } catch {
-    errors.url = [url.trim() ? 'Enter a full URL, e.g. https://example.com.' : 'URL is required.']
-  }
+  if (!url.trim()) errors.url = ['URL is required.']
+  else if (!toCrawlUrl(url)) errors.url = ['Enter a web address such as example.com or https://example.com (http and https only).']
   if (maxDepth !== '') {
     const depth = Number(maxDepth)
     if (!Number.isInteger(depth) || depth < 0 || depth > MAX_DEPTH)
@@ -30,7 +27,7 @@ export const StartCrawlPage = () => {
   const [errors, setErrors] = useState<FieldErrors>({})
 
   const create = useMutation({
-    mutationFn: () => jobsApi.create(url.trim(), maxDepth === '' ? undefined : Number(maxDepth)),
+    mutationFn: () => jobsApi.create(toCrawlUrl(url)!, maxDepth === '' ? undefined : Number(maxDepth)),
     onSuccess: ({ jobId }) => navigate(`/jobs/${jobId}`),
     onError: (error) => {
       if (error instanceof ApiError) setErrors(error.fieldErrors)
@@ -51,12 +48,15 @@ export const StartCrawlPage = () => {
       <h1>Start a crawl</h1>
       <form onSubmit={submit} noValidate className="form">
         <label>
-          Website URL
+          Website URL <span className="muted">(https:// is added if you leave it out)</span>
           <input
-            type="url"
+            type="text"
+            inputMode="url"
+            autoCapitalize="off"
+            spellCheck={false}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://example.com"
+            placeholder="example.com"
             aria-invalid={!!errors.url}
             aria-describedby={errors.url ? 'url-error' : undefined}
             autoFocus

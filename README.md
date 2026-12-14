@@ -50,7 +50,7 @@ dotnet test                 # unit + integration (integration needs Docker runni
 cd web && pnpm test         # UI tests
 ```
 
-- **`tests/Crawler.UnitTests` (46)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
+- **`tests/Crawler.UnitTests` (54)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
   default ports, credentials, non-http schemes), Domain Link Ratio, link de-duplication, HTML link extraction
   (`<a>`, `<area>`, `<base href>`), job status transitions.
 - **`tests/Crawler.IntegrationTests` (8)**: the real worker pipeline against **PostgreSQL in Testcontainers** and a
@@ -58,7 +58,8 @@ cd web && pnpm test         # UI tests
   depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), the **same message
   delivered twice, and three times concurrently, without duplicate rows or messages**, page limit, max depth 0, start
   page failure fails the job, canceled job is not crawled, unknown page is rejected as poison.
-- **`web` (9)**: Start Crawl validation (client and server field errors, navigation); page tree columns, default
+- **`web` (18)**: Start Crawl validation (client and server field errors, navigation, `https://` default for URLs
+  without a scheme); page tree columns, default
   expansion, path filter, expand/collapse all, crawl summary and page-limit warning, links panel with filter.
 - **CI** (`.github/workflows/ci.yml`): .NET build + all tests, web lint + test + build, `docker compose build`.
 
@@ -110,7 +111,7 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
 
 | Method | Path | Result |
 |---|---|---|
-| `POST` | `/api/jobs` | Body `{ "url": "https://example.com", "maxDepth": 2 }` (`maxDepth` optional, default 2, max 5). **202** + `Location` + `{ "jobId" }`. **400** with field errors. |
+| `POST` | `/api/jobs` | Body `{ "url": "https://example.com", "maxDepth": 2 }` (`maxDepth` optional, default 2, max 5; a URL without a scheme such as `example.com` is treated as `https://`). **202** + `Location` + `{ "jobId" }`. **400** with field errors. |
 | `GET` | `/api/jobs/{jobId}` | Status, timestamps, failure reason, `pageLimitReached` and progress `pages { total, queued, crawled, skipped, failed }`. **404** if unknown. Polled by the UI. |
 | `GET` | `/api/jobs/{jobId}/tree` | Nested page tree: URL, depth, status, HTTP status, link counts, `domainLinkRatio`, error, `children`. |
 | `GET` | `/api/jobs/{jobId}/pages/{pageId}/links` | Outgoing links of one page: `[{ url, isInternal }]` (loaded on demand by the UI). |
@@ -120,6 +121,8 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
 
 ## Crawling rules
 
+- **Job URL input**: a URL typed without a scheme (`example.com`, `localhost:8080/x`) is treated as `https://`; any scheme
+  other than http/https (`mailto:`, `javascript:`, `ftp://`, `file://`) is rejected, on the server and in the form.
 - **Normalization** (`UrlNormalizer`): resolve relative links against the page URL (or `<base href>`), keep only
   `http`/`https`, lower-case scheme and host, remove default port, fragment and user info, empty path becomes `/`.
   The query string is kept because it can identify a different page. Trailing slashes are not changed

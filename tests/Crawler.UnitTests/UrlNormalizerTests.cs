@@ -56,9 +56,24 @@ public class UrlNormalizerTests
     }
 
     [Theory]
-    [InlineData("example.com")]
+    [InlineData("example.com", "https://example.com/")]
+    [InlineData("www.example.com/docs?a=1#top", "https://www.example.com/docs?a=1")]
+    [InlineData("//example.com/a", "https://example.com/a")]
+    [InlineData("localhost:8080/a", "https://localhost:8080/a")]
+    [InlineData("http://example.com", "http://example.com/")]
+    public void Job_url_without_scheme_defaults_to_https(string input, string expected)
+    {
+        Assert.True(UrlNormalizer.TryNormalizeAbsolute(input, out var url));
+        Assert.Equal(expected, url.AbsoluteUri);
+    }
+
+    [Theory]
     [InlineData("not a url")]
     [InlineData("ftp://example.com")]
+    [InlineData("mailto:team@example.com")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("https://")]
     public void Rejects_invalid_job_urls(string input)
     {
         Assert.False(UrlNormalizer.TryNormalizeAbsolute(input, out _));
