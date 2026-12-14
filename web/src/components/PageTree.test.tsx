@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Job, PageNode } from '../api/jobs.ts'
 import { PageTree } from './PageTree.tsx'
@@ -61,7 +61,9 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   expect(within(a).getByText('/a')).toHaveAttribute('title', 'https://example.com/a')
   expect(within(a).getByText('25.0%')).toBeInTheDocument()
   expect(within(a).getByRole('button', { name: '4 (3 internal)' })).toBeInTheDocument()
-  expect(within(a).getByText('1')).toBeInTheDocument() // children column: just the number
+  expect(within(a).getByText('1')).toHaveAttribute('title', '1 new page first discovered from this page')
+  expect(within(row('/')).getByText('3')).toHaveAttribute('title', '3 new pages first discovered from this page')
+  expect(screen.queryByText('Children')).not.toBeInTheDocument()
   expect(within(a).getByText('25.0%')).toHaveStyle({ '--ratio': '25.0%' })
   expect(within(row('/')).getByText('(start page)')).toBeInTheDocument()
   expect(within(a).getByText('Crawled')).toHaveAttribute('title', 'HTTP 200')
@@ -101,6 +103,35 @@ test('clicking anywhere on an expandable row toggles it, but not its link', () =
 
   fireEvent.click(row('/a/b').querySelector('.num')!) // the DLR cell collapses it again
   expect(screen.queryByText('/a/b/c')).not.toBeInTheDocument()
+})
+
+test('marks crawled pages at max depth whose internal links were not followed', () => {
+  renderTree() // job max depth 3; /a/b/c is at depth 3 with 3 internal links
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+
+  expect(within(row('/a/b/c')).getByText('max depth')).toHaveAttribute('title', 'Links not followed: max depth reached')
+  expect(within(row('/a/b')).queryByText('max depth')).not.toBeInTheDocument()
+})
+
+test('no max depth label when the page has no internal links or was not crawled', () => {
+  const leaf = (overrides: Partial<PageNode>) => node('https://example.com/leaf', 1, [], overrides)
+  const render1 = (child: PageNode) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PageTree job={job({ maxDepth: 1 })} root={node('https://example.com/', 0, [child])} />
+      </QueryClientProvider>,
+    )
+
+  render1(leaf({ internalLinkCount: 0 }))
+  expect(screen.queryByText('max depth')).not.toBeInTheDocument()
+  cleanup()
+
+  render1(leaf({ status: 'Failed', internalLinkCount: 0, linkCount: 0 }))
+  expect(screen.queryByText('max depth')).not.toBeInTheDocument()
+  cleanup()
+
+  render1(leaf({}))
+  expect(screen.getByText('max depth')).toBeInTheDocument()
 })
 
 test('expand all and collapse all', () => {

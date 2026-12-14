@@ -72,8 +72,8 @@ progress { width: 100%; height: 12px; }
 .tree-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .tree-toolbar input { flex: 1 1 240px; }
 .tree-scroll { overflow-x: auto; }
-.tree-grid { min-width: 720px; }
-.tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px 150px 72px; align-items: center; gap: 12px; min-height: 34px; padding: 2px 4px; border-bottom: 1px solid var(--bg); }
+.tree-grid { min-width: 640px; }
+.tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px 150px; align-items: center; gap: 12px; min-height: 34px; padding: 2px 4px; border-bottom: 1px solid var(--bg); }
 .tree-row:hover { background: var(--bg); }
 .tree-row.toggleable { cursor: pointer; }
 .tree-head { min-height: 28px; color: var(--muted); font-size: 0.8rem; font-weight: 500; border-bottom: 1px solid var(--border); }
@@ -84,7 +84,8 @@ progress { width: 100%; height: 12px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; display: block; }
 .cell-page .ellipsis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
 .status-ok { color: var(--muted); font-size: 0.8rem; }
-.start-label { flex: none; color: var(--muted); font-size: 0.8rem; }
+.start-label, .row-note { flex: none; color: var(--muted); font-size: 0.8rem; }
+.row-note { margin-left: 4px; cursor: help; }
 /* Thin track + fill under the percentage, width from --ratio. */
 .dlr { padding-bottom: 3px; background:
   linear-gradient(var(--accent-soft), var(--accent-soft)) left bottom / var(--ratio, 0%) 3px no-repeat,

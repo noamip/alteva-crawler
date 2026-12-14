@@ -70,13 +70,13 @@ export const PageTree = ({ job, root }: { job: Job; root: PageNode }) => {
             <span>Status</span>
             <span className="num">DLR</span>
             <span>Links</span>
-            <span className="num">Children</span>
           </div>
           {rows.map((node) => (
             <TreeRow
               key={node.pageId}
               node={node}
               origin={origin}
+              jobMaxDepth={job.maxDepth}
               expanded={matches !== null || expanded.has(node.pageId)}
               canToggle={!filtering}
               onToggle={() => toggle(node.pageId)}
@@ -95,16 +95,19 @@ export const PageTree = ({ job, root }: { job: Job; root: PageNode }) => {
 interface TreeRowProps {
   node: PageNode
   origin: string
+  jobMaxDepth: number
   expanded: boolean
   canToggle: boolean
   onToggle: () => void
   onShowLinks: () => void
 }
 
-const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: TreeRowProps) => {
+const TreeRow = ({ node, origin, jobMaxDepth, expanded, canToggle, onToggle, onShowLinks }: TreeRowProps) => {
   const childCount = node.children.length
   const crawled = node.status === 'Crawled'
   const toggleable = childCount > 0 && canToggle
+  // Its internal links exist but were not queued because the page is already at the job's max depth.
+  const stoppedAtMaxDepth = crawled && node.depth >= jobMaxDepth && node.internalLinkCount > 0
 
   // The whole row toggles; links and buttons inside it keep their own action, and selecting text does not toggle.
   const onRowClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -139,6 +142,19 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
             ↪
           </span>
         )}
+        {childCount > 0 && (
+          <span
+            className="row-note"
+            title={`${childCount} new ${childCount === 1 ? 'page' : 'pages'} first discovered from this page`}
+          >
+            {childCount}
+          </span>
+        )}
+        {stoppedAtMaxDepth && (
+          <span className="row-note" title="Links not followed: max depth reached">
+            max depth
+          </span>
+        )}
       </span>
       <span>
         {crawled ? (
@@ -167,7 +183,6 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
           </span>
         )}
       </span>
-      <span className="num muted">{childCount > 0 ? childCount : ''}</span>
     </div>
   )
 }
