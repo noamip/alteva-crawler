@@ -303,6 +303,14 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 4. OpenTelemetry traces across API → broker → worker and metrics (pages/s, queue depth, failures).
 5. A DLQ replay tool, and alerting on DLQ depth.
 6. Partitioned or archived `page_links` for very large crawls; retention policy for old jobs.
+7. Scale the read side for jobs much larger than the 200-page limit, where returning the whole tree in one response
+   gets slow to send and render. A tree is not paginated directly (a page boundary would split parents from their
+   children), so the two read shapes scale differently:
+   - **Tree: lazy loading.** `GET /api/jobs/{id}/tree?levels=1` returns the top levels with a `childCount` per node,
+     and `GET /api/jobs/{id}/pages/{pageId}/children?page=&pageSize=` loads one node's children on expand, paginated
+     per parent (backed by the existing `crawl_pages (parent_page_id)` index).
+   - **Flat list: pagination + filters.** `GET /api/jobs/{id}/pages?status=&depth=&page=&pageSize=` for views such as
+     "all failed pages" (backed by the existing `crawl_pages (job_id, status)` index).
 
 ## Known limitations and assumptions
 
