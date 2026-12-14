@@ -5,7 +5,7 @@ links and **Domain Link Ratio** (internal links / all outgoing links), and shows
 
 | Layer | Tech |
 |---|---|
-| Crawl API | ASP.NET Core 8 minimal APIs, EF Core 8 |
+| Crawl API | ASP.NET Core 8 minimal APIs, EF Core 8, Swagger (Swashbuckle) |
 | Crawl Worker | .NET 8, AngleSharp, `Microsoft.Extensions.Http.Resilience` — runs as **2 replicas** |
 | Messaging | RabbitMQ 3.13 via MassTransit 8 (EF Core transactional outbox + inbox) |
 | Database | PostgreSQL 17 |
@@ -22,7 +22,7 @@ docker compose up --build
 | What | URL |
 |---|---|
 | UI | http://localhost:8080 |
-| API | http://localhost:5080/api/jobs |
+| API + Swagger UI | http://localhost:5080/swagger |
 | API health | http://localhost:5080/health/ready |
 | RabbitMQ management | http://localhost:15672 (crawler / crawler) |
 | PostgreSQL | localhost:5433 (crawler / crawler, database `crawler`) |
@@ -68,6 +68,8 @@ cd web && pnpm test         # UI tests
 | ![Validation](docs/images/validation.png) | ![Job details](docs/images/job-completed.png) |
 | **Outgoing links of a page** | **History** |
 | ![Page links](docs/images/page-links.png) | ![History](docs/images/history.png) |
+| **API (Swagger UI)** | |
+| ![Swagger](docs/images/swagger.png) | |
 
 ## Architecture
 
@@ -101,6 +103,7 @@ same job in parallel.
 ## API
 
 Base path `/api/jobs`. JSON, enums as strings, timestamps in UTC. Errors are `application/problem+json`.
+Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v1/swagger.json`).
 
 | Method | Path | Result |
 |---|---|---|
@@ -236,7 +239,6 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 - **robots.txt and per-domain politeness/rate limiting** — important for a real crawler, not required here.
 - **JavaScript-rendered pages** — only server-side HTML is parsed.
 - **Authentication, multi-tenancy, API rate limiting.**
-- **Swagger/OpenAPI UI** — the API is documented in this README instead.
 
 **Next, with more time:**
 1. A stuck-job sweeper: re-publish (or fail) pages that stay `Queued` too long, e.g. after a message was dead-lettered.

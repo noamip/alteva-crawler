@@ -13,12 +13,25 @@ public static class JobEndpoints
     {
         var jobs = app.MapGroup("/api/jobs").WithTags("Jobs");
 
-        jobs.MapPost("/", CreateJob);
-        jobs.MapGet("/", GetHistory);
-        jobs.MapGet("/{jobId:guid}", GetJob).WithName("GetJob");
-        jobs.MapGet("/{jobId:guid}/tree", GetTree);
-        jobs.MapGet("/{jobId:guid}/pages/{pageId:guid}/links", GetPageLinks);
-        jobs.MapPost("/{jobId:guid}/cancel", CancelJob);
+        jobs.MapPost("/", CreateJob)
+            .WithSummary("Create a crawl job")
+            .WithDescription("Queues a crawl of the URL. maxDepth is optional (default 2, max 5). Returns the jobId; poll GET /api/jobs/{jobId} for progress.");
+        jobs.MapGet("/", GetHistory)
+            .WithSummary("List previous jobs")
+            .WithDescription("Newest first. page starts at 1; pageSize 1–100 (default 20).");
+        jobs.MapGet("/{jobId:guid}", GetJob)
+            .WithName("GetJob")
+            .WithSummary("Get job status and progress")
+            .WithDescription("Status, timestamps, failure reason and page counts by status.");
+        jobs.MapGet("/{jobId:guid}/tree", GetTree)
+            .WithSummary("Get the discovered page tree")
+            .WithDescription("Nested parent → child tree with link counts and Domain Link Ratio per page.");
+        jobs.MapGet("/{jobId:guid}/pages/{pageId:guid}/links", GetPageLinks)
+            .WithSummary("Get the outgoing links of one page");
+        jobs.MapPost("/{jobId:guid}/cancel", CancelJob)
+            .WithSummary("Cancel a job")
+            .WithDescription("204 when canceled, 409 when the job has already finished.")
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         return app;
     }
