@@ -14,6 +14,12 @@ public sealed class CrawlPage
     public Guid? ParentPageId { get; private set; }
     public string Url { get; private set; } = null!;
     public byte[] UrlHash { get; private set; } = null!;
+
+    /// <summary>Where the page was finally served from, when that differs from <see cref="Url"/> (redirects).</summary>
+    public string? FinalUrl { get; private set; }
+
+    /// <summary>Hash of the URL the content was actually read from (final URL or <see cref="Url"/>); set once crawled.</summary>
+    public byte[]? FinalUrlHash { get; private set; }
     public int Depth { get; private set; }
     public CrawlPageStatus Status { get; private set; }
     public int? HttpStatusCode { get; private set; }
@@ -38,8 +44,10 @@ public sealed class CrawlPage
         DiscoveredAt = now,
     };
 
-    public void MarkCrawled(int httpStatusCode, PageLinkAnalysis analysis, DateTimeOffset now)
+    public void MarkCrawled(Uri finalUrl, int httpStatusCode, PageLinkAnalysis analysis, DateTimeOffset now)
     {
+        FinalUrl = finalUrl.AbsoluteUri == Url ? null : finalUrl.AbsoluteUri;
+        FinalUrlHash = Links.UrlHash.Of(finalUrl);
         HttpStatusCode = httpStatusCode;
         LinkCount = analysis.TotalCount;
         InternalLinkCount = analysis.InternalCount;

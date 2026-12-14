@@ -136,6 +136,11 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
         <a href={node.url} target="_blank" rel="noreferrer" className="ellipsis" title={node.url}>
           {displayUrl(node.url, origin)}
         </a>
+        {node.finalUrl && (
+          <span className="redirect" title={`Redirected to ${node.finalUrl}`} aria-label={`Redirected to ${node.finalUrl}`}>
+            ↪
+          </span>
+        )}
       </span>
       <span>{!crawled && <StatusBadge status={node.status} title={node.error ?? undefined} />}</span>
       <span className="num">{crawled ? formatRatio(node.domainLinkRatio) : '—'}</span>

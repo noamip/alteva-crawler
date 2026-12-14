@@ -50,12 +50,15 @@ dotnet test                 # unit + integration (integration needs Docker runni
 cd web && pnpm test         # UI tests
 ```
 
-- **`tests/Crawler.UnitTests` (54)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
+- **`tests/Crawler.UnitTests` (70)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
   default ports, credentials, non-http schemes), Domain Link Ratio, link de-duplication, HTML link extraction
-  (`<a>`, `<area>`, `<base href>`), job status transitions.
-- **`tests/Crawler.IntegrationTests` (8)**: the real worker pipeline against **PostgreSQL in Testcontainers** and a
+  (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
+  redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
+  `Location`, non-http targets).
+- **`tests/Crawler.IntegrationTests` (9)**: the real worker pipeline against **PostgreSQL in Testcontainers** and a
   **local HTML fixture site** (`Fixtures/site`) served by a fake HTTP handler — no network. Covers: full crawl to max
-  depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), the **same message
+  depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), a site with redirects
+  (308 trailing slash, final URL as link base, redirect-target de-dup, loop failed, off-domain skipped), the **same message
   delivered twice, and three times concurrently, without duplicate rows or messages**, page limit, max depth 0, start
   page failure fails the job, canceled job is not crawled, unknown page is rejected as poison.
 - **`web` (18)**: Start Crawl validation (client and server field errors, navigation, `https://` default for URLs
@@ -113,7 +116,7 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
 |---|---|---|
 | `POST` | `/api/jobs` | Body `{ "url": "https://example.com", "maxDepth": 2 }` (`maxDepth` optional, default 2, max 5; a URL without a scheme such as `example.com` is treated as `https://`). **202** + `Location` + `{ "jobId" }`. **400** with field errors. |
 | `GET` | `/api/jobs/{jobId}` | Status, timestamps, failure reason, `pageLimitReached` and progress `pages { total, queued, crawled, skipped, failed }`. **404** if unknown. Polled by the UI. |
-| `GET` | `/api/jobs/{jobId}/tree` | Nested page tree: URL, depth, status, HTTP status, link counts, `domainLinkRatio`, error, `children`. |
+| `GET` | `/api/jobs/{jobId}/tree` | Nested page tree: URL, final URL after redirects, depth, status, HTTP status, link counts, `domainLinkRatio`, error, `children`. |
 | `GET` | `/api/jobs/{jobId}/pages/{pageId}/links` | Outgoing links of one page: `[{ url, isInternal }]` (loaded on demand by the UI). |
 | `GET` | `/api/jobs?page=1&pageSize=20` | History, newest first: `{ items, page, pageSize, totalCount }`. `pageSize` 1–100. |
 | `POST` | `/api/jobs/{jobId}/cancel` | **204** canceled, **409** already finished, **404** unknown. |
@@ -139,12 +142,32 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
   (the body is not downloaded). HTML bodies are read up to 2 MB.
 - **Limits**: max **200 pages per job** (configurable `Crawl:MaxPagesPerJob`; skipped and failed pages count), max
   depth 5 per request. When the limit drops internal links, the job records `pageLimitReached = true` and the UI shows
-  a warning. Redirects are followed (max 5); a page that redirects to another site is `Skipped`.
+  a warning.
+- **Redirects**: see [Redirect policy](#redirect-policy).
 - **HTTP**: 10 s per attempt, up to 2 retries with exponential backoff + jitter on transient failures (network errors,
   408, 429, 5xx), 30 s total per page. No circuit breaker on purpose: a single shared breaker would let one broken
   site pause crawling for every job.
 - **Failures**: a page that still fails is stored as `Failed` with the reason (e.g. `HTTP 404`, `Timed out`) and the
   crawl continues. If the **start page** fails, the job becomes `Failed` with a reason.
+
+### Redirect policy
+
+The worker follows redirects itself (auto-redirect is off) so every hop can be checked:
+
+| Situation | Result |
+|---|---|
+| 301 / 302 / 303 / 307 / 308 with a `Location` (relative or absolute) on the same site | Followed, **up to 5 hops** |
+| Final page reached | Page is `Crawled`; the **final URL is stored** (`finalUrl`) and used as the base for relative links (`/docs` → `/docs/` makes `intro.html` resolve to `/docs/intro.html`) |
+| Final URL was already crawled by another page of the job (e.g. `/old` → `/about` and `/about` linked directly) | Page is `Skipped` as `Duplicate: …`; links already known as some page's redirect target are not queued again |
+| Redirect to another site (host differs from the start domain, ignoring `www.`) | `Skipped` — "Redirected off-domain to …"; the other site is never requested |
+| HTTPS → HTTP on the **same host** (e.g. quotes.toscrape.com sends `https://…/author/X` → `308 http://…/author/X/`) | Upgraded: the HTTPS version of the target is requested instead. **No request is ever sent over HTTP after HTTPS.** |
+| HTTPS → HTTP to another host, or the upgraded URL redirects back to HTTP | `Skipped` — "Refused HTTPS → HTTP redirect to …" |
+| Redirect to a non-http(s) URL (`mailto:`, `ftp:` …) | `Skipped` — "Redirect to unsupported URL …" |
+| Redirect loop, more than 5 hops, or 3xx without `Location` | `Failed` with that reason. **Not retried**: it is a deterministic result, so the message completes normally (no message retry, no DLQ). |
+
+Why upgrade instead of refusing every HTTPS → HTTP redirect: a site that redirects its HTTPS pages to HTTP on the same
+host is almost always a misconfigured proxy that still serves the HTTPS URL. Refusing would lose those pages (40 of
+~150 pages on quotes.toscrape.com); upgrading keeps the "never downgrade" guarantee and still crawls them.
 
 ## Event-driven design
 
@@ -207,8 +230,8 @@ with an unknown `pageId`: it went straight to `crawl-page_error` without retries
 ```
 crawl_jobs  (id PK, url, starting_host, max_depth, max_pages, status, page_limit_reached, created_at, started_at,
              completed_at, failure_reason)
-crawl_pages (id PK, job_id FK, parent_page_id FK → crawl_pages, url, url_hash, depth, status, http_status_code,
-             link_count, internal_link_count, domain_link_ratio, error, discovered_at, processed_at)
+crawl_pages (id PK, job_id FK, parent_page_id FK → crawl_pages, url, url_hash, final_url, final_url_hash, depth, status,
+             http_status_code, link_count, internal_link_count, domain_link_ratio, error, discovered_at, processed_at)
 page_links  (id PK, page_id FK, url, url_hash, is_internal)
 + MassTransit outbox_message, outbox_state, inbox_state
 ```
@@ -220,6 +243,7 @@ page_links  (id PK, page_id FK, url, url_hash, is_internal)
   - `crawl_jobs (created_at DESC)` — history, newest first.
   - `crawl_pages (job_id, url_hash)` UNIQUE — de-duplication and "which of these links are new?" lookup.
   - `crawl_pages (job_id, status)` — progress counts and the "any page still queued?" completion check.
+  - `crawl_pages (job_id, final_url_hash)` — "was this URL already crawled as another page's redirect target?"
   - `crawl_pages (parent_page_id)`, `page_links (page_id, url_hash)` UNIQUE — tree and links per page.
 - **Derived values stored once**: link counts and the ratio are written when the page is crawled, so the tree endpoint
   never aggregates `page_links`. Links are loaded per page on demand.

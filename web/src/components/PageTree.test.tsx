@@ -9,6 +9,7 @@ afterEach(() => vi.restoreAllMocks())
 const node = (url: string, depth: number, children: PageNode[] = [], overrides: Partial<PageNode> = {}): PageNode => ({
   pageId: url,
   url,
+  finalUrl: null,
   depth,
   status: 'Crawled',
   httpStatusCode: 200,
@@ -25,6 +26,7 @@ const tree = node('https://example.com/', 0, [
     domainLinkRatio: 0.25,
   }),
   node('https://example.com/c.pdf', 1, [], { status: 'Skipped', error: 'Not HTML (application/pdf)' }),
+  node('https://example.com/moved', 1, [], { finalUrl: 'https://example.com/moved/' }),
 ])
 
 const job = (overrides: Partial<Job> = {}): Job => ({
@@ -62,6 +64,8 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   expect(within(a).getByText('1 child')).toBeInTheDocument()
   expect(within(a).queryByText('Crawled')).not.toBeInTheDocument()
 
+  expect(within(row('/moved')).getByLabelText('Redirected to https://example.com/moved/')).toBeInTheDocument()
+
   const pdf = row('/c.pdf')
   expect(within(pdf).getByText('Skipped')).toHaveAttribute('title', 'Not HTML (application/pdf)')
 
@@ -72,10 +76,10 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
 
 test('summarizes the crawl and warns only when the page limit was hit', () => {
   renderTree()
-  expect(screen.getByText('Pages crawled').nextSibling).toHaveTextContent('4')
+  expect(screen.getByText('Pages crawled').nextSibling).toHaveTextContent('5')
   expect(screen.getByText('Failed / skipped').nextSibling).toHaveTextContent('0 / 1')
   expect(screen.getByText('Max depth reached').nextSibling).toHaveTextContent('3 of 3')
-  expect(screen.getByText('Average DLR').nextSibling).toHaveTextContent('62.5%')
+  expect(screen.getByText('Average DLR').nextSibling).toHaveTextContent('65.0%')
   expect(screen.queryByText(/Stopped at max pages limit/)).not.toBeInTheDocument()
 })
 

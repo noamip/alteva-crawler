@@ -50,7 +50,7 @@ public sealed class JobQueries(CrawlerDbContext db)
         var childrenByParent = pages.Where(p => !p.IsRoot).ToLookup(p => p.ParentPageId!.Value);
 
         PageNodeDto ToNode(CrawlPage page) => new(
-            page.Id, page.Url, page.Depth, page.Status, page.HttpStatusCode,
+            page.Id, page.Url, page.FinalUrl, page.Depth, page.Status, page.HttpStatusCode,
             page.LinkCount, page.InternalLinkCount, page.DomainLinkRatio, page.Error,
             childrenByParent[page.Id].Select(ToNode).ToList());
 

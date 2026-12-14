@@ -56,6 +56,7 @@ export type History = z.infer<typeof historySchema>
 export interface PageNode {
   pageId: string
   url: string
+  finalUrl: string | null
   depth: number
   status: PageStatus
   httpStatusCode: number | null
@@ -70,6 +71,7 @@ export const pageNodeSchema: z.ZodType<PageNode> = z.lazy(() =>
   z.object({
     pageId: z.string(),
     url: z.string(),
+    finalUrl: z.string().nullable(),
     depth: z.number(),
     status: pageStatusSchema,
     httpStatusCode: z.number().nullable(),

@@ -36,6 +36,7 @@ public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSi
 public sealed record PageNodeDto(
     Guid PageId,
     string Url,
+    string? FinalUrl,
     int Depth,
     CrawlPageStatus Status,
     int? HttpStatusCode,

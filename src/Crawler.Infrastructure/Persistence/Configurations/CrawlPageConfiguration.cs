@@ -12,6 +12,7 @@ internal sealed class CrawlPageConfiguration : IEntityTypeConfiguration<CrawlPag
         builder.ToTable("crawl_pages");
         builder.HasKey(p => p.Id);
         builder.Property(p => p.UrlHash).HasMaxLength(32).IsFixedLength();
+        builder.Property(p => p.FinalUrlHash).HasMaxLength(32).IsFixedLength();
         builder.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.Error).HasMaxLength(1024);
         builder.Ignore(p => p.IsRoot);
@@ -25,5 +26,8 @@ internal sealed class CrawlPageConfiguration : IEntityTypeConfiguration<CrawlPag
         // Progress counts and the "anything still queued?" completion check.
         builder.HasIndex(p => new { p.JobId, p.Status });
         builder.HasIndex(p => p.ParentPageId);
+
+        // "Was this URL already crawled, possibly as the target of another page's redirect?"
+        builder.HasIndex(p => new { p.JobId, p.FinalUrlHash });
     }
 }

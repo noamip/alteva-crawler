@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using Crawler.Domain.Links;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
@@ -14,53 +15,145 @@ public sealed record HtmlPage(Uri FinalUrl, int StatusCode, string Html) : Fetch
 
 public sealed record NonHtmlContent(Uri FinalUrl, int StatusCode, string ContentType) : FetchResult(FinalUrl);
 
+/// <summary>A redirect the crawler chose not to follow (off-domain, HTTPS → HTTP, non-http scheme). Not an error.</summary>
+public sealed record RedirectRefused(Uri FinalUrl, int StatusCode, string Reason) : FetchResult(FinalUrl);
+
 public sealed record FetchFailed(Uri FinalUrl, int? StatusCode, string Reason) : FetchResult(FinalUrl);
 
 public interface IPageFetcher
 {
-    /// <summary>Downloads a page. Never throws for HTTP or network errors; they come back as <see cref="FetchFailed"/>.</summary>
-    Task<FetchResult> FetchAsync(Uri url, CancellationToken cancellationToken);
+    /// <summary>
+    /// Downloads a page, following redirects that stay within <paramref name="startingHost"/>'s site.
+    /// Never throws for HTTP or network errors; they come back as <see cref="FetchFailed"/>.
+    /// </summary>
+    Task<FetchResult> FetchAsync(Uri url, string startingHost, CancellationToken cancellationToken);
 }
 
 public sealed class HttpPageFetcher(HttpClient http) : IPageFetcher
 {
     private const int MaxHtmlBytes = 2 * 1024 * 1024;
+    public const int MaxRedirects = 5;
 
-    public async Task<FetchResult> FetchAsync(Uri url, CancellationToken cancellationToken)
+    /// <summary>
+    /// Redirects are followed here rather than by the handler so each hop can be checked: at most
+    /// <see cref="MaxRedirects"/> hops, no loops, http(s) only, same site only, and never HTTPS → HTTP.
+    /// A same-host HTTPS → HTTP redirect is upgraded to the HTTPS URL instead (a common proxy misconfiguration);
+    /// if that also points back to HTTP, it is refused.
+    /// </summary>
+    public async Task<FetchResult> FetchAsync(Uri url, string startingHost, CancellationToken cancellationToken)
     {
+        var current = url;
+        var visited = new HashSet<string>(StringComparer.Ordinal) { url.AbsoluteUri };
+
         try
         {
-            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            var finalUrl = response.RequestMessage?.RequestUri ?? url;
-            var status = (int)response.StatusCode;
-
-            if (!response.IsSuccessStatusCode)
+            for (var hops = 0; ; hops++)
             {
-                return new FetchFailed(finalUrl, status, DescribeFailure(response.StatusCode));
-            }
+                using var response = await http.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                var status = (int)response.StatusCode;
 
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (mediaType is not ("text/html" or "application/xhtml+xml"))
-            {
-                return new NonHtmlContent(finalUrl, status, mediaType ?? "unknown");
-            }
+                if (!IsRedirect(response.StatusCode))
+                {
+                    return await ReadPageAsync(response, current, cancellationToken);
+                }
 
-            var html = await ReadLimitedAsync(response.Content, cancellationToken);
-            return new HtmlPage(finalUrl, status, html);
+                var next = ResolveRedirect(current, response, startingHost, visited, out var refusal);
+                if (next is null)
+                {
+                    return refusal!.IsFailure
+                        ? new FetchFailed(current, status, refusal.Reason)
+                        : new RedirectRefused(current, status, refusal.Reason);
+                }
+
+                if (hops + 1 > MaxRedirects)
+                {
+                    return new FetchFailed(current, status, $"Too many redirects (more than {MaxRedirects})");
+                }
+
+                visited.Add(next.AbsoluteUri);
+                current = next;
+            }
         }
         catch (HttpRequestException ex)
         {
-            return new FetchFailed(url, (int?)ex.StatusCode, $"Request failed: {ex.Message}");
+            return new FetchFailed(current, (int?)ex.StatusCode, $"Request failed: {ex.Message}");
         }
         catch (Exception ex) when (ex is TimeoutRejectedException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            return new FetchFailed(url, null, "Timed out");
+            return new FetchFailed(current, null, "Timed out");
         }
     }
 
-    private static string DescribeFailure(HttpStatusCode status) => (int)status is >= 300 and < 400
-        ? $"HTTP {(int)status}: redirect was not followed (e.g. HTTPS to HTTP)"
-        : $"HTTP {(int)status}";
+    private sealed record Refusal(string Reason, bool IsFailure);
+
+    private static bool IsRedirect(HttpStatusCode status) => status is HttpStatusCode.MovedPermanently
+        or HttpStatusCode.Found or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    /// <summary>Returns the next URL to request, or null with the reason the redirect is not followed.</summary>
+    private static Uri? ResolveRedirect(
+        Uri current, HttpResponseMessage response, string startingHost, HashSet<string> visited, out Refusal? refusal)
+    {
+        refusal = null;
+        var location = response.Headers.Location;
+        if (location is null)
+        {
+            refusal = new Refusal($"HTTP {(int)response.StatusCode} without a Location header", IsFailure: true);
+            return null;
+        }
+
+        // Location may be relative; resolve it against the URL that returned it.
+        var target = location.IsAbsoluteUri ? location : new Uri(current, location);
+        if (!UrlNormalizer.TryNormalize(target, out var next))
+        {
+            refusal = new Refusal($"Redirect to unsupported URL {target}", IsFailure: false);
+            return null;
+        }
+
+        if (current.Scheme == Uri.UriSchemeHttps && next.Scheme == Uri.UriSchemeHttp)
+        {
+            var upgraded = new UriBuilder(next) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri;
+            var sameHost = string.Equals(next.Host, current.Host, StringComparison.OrdinalIgnoreCase) && next.IsDefaultPort;
+            if (!sameHost || visited.Contains(upgraded.AbsoluteUri))
+            {
+                refusal = new Refusal($"Refused HTTPS → HTTP redirect to {next}", IsFailure: false);
+                return null;
+            }
+
+            next = upgraded;
+        }
+
+        if (!UrlNormalizer.IsSameSite(next, startingHost))
+        {
+            refusal = new Refusal($"Redirected off-domain to {next}", IsFailure: false);
+            return null;
+        }
+
+        if (visited.Contains(next.AbsoluteUri))
+        {
+            refusal = new Refusal($"Redirect loop: {current} → {next}", IsFailure: true);
+            return null;
+        }
+
+        return next;
+    }
+
+    private static async Task<FetchResult> ReadPageAsync(HttpResponseMessage response, Uri finalUrl, CancellationToken cancellationToken)
+    {
+        var status = (int)response.StatusCode;
+        if (!response.IsSuccessStatusCode)
+        {
+            return new FetchFailed(finalUrl, status, $"HTTP {status}");
+        }
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (mediaType is not ("text/html" or "application/xhtml+xml"))
+        {
+            return new NonHtmlContent(finalUrl, status, mediaType ?? "unknown");
+        }
+
+        var html = await ReadLimitedAsync(response.Content, cancellationToken);
+        return new HtmlPage(finalUrl, status, html);
+    }
 
     /// <summary>Reads at most <see cref="MaxHtmlBytes"/> so a huge page cannot exhaust worker memory.</summary>
     private static async Task<string> ReadLimitedAsync(HttpContent content, CancellationToken cancellationToken)
@@ -107,8 +200,7 @@ public static class PageFetcherRegistration
             })
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 5,
+                AllowAutoRedirect = false, // HttpPageFetcher follows redirects itself to apply the crawl policy
                 AutomaticDecompression = DecompressionMethods.All,
             })
             .AddResilienceHandler("crawl", pipeline =>

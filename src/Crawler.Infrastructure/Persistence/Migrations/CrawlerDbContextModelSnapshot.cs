@@ -110,6 +110,16 @@ namespace Crawler.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(1024)")
                         .HasColumnName("error");
 
+                    b.Property<string>("FinalUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("final_url");
+
+                    b.Property<byte[]>("FinalUrlHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("bytea")
+                        .HasColumnName("final_url_hash")
+                        .IsFixedLength();
+
                     b.Property<int?>("HttpStatusCode")
                         .HasColumnType("integer")
                         .HasColumnName("http_status_code");
@@ -157,6 +167,9 @@ namespace Crawler.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ParentPageId")
                         .HasDatabaseName("ix_crawl_pages_parent_page_id");
+
+                    b.HasIndex("JobId", "FinalUrlHash")
+                        .HasDatabaseName("ix_crawl_pages_job_id_final_url_hash");
 
                     b.HasIndex("JobId", "Status")
                         .HasDatabaseName("ix_crawl_pages_job_id_status");

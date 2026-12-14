@@ -33,7 +33,8 @@ public sealed class CrawlPageHandler(
             return;
         }
 
-        var fetchResult = await fetcher.FetchAsync(new Uri(queued.Url), cancellationToken);
+        var startingHost = await db.Jobs.Where(j => j.Id == message.JobId).Select(j => j.StartingHost).SingleAsync(cancellationToken);
+        var fetchResult = await fetcher.FetchAsync(new Uri(queued.Url), startingHost, cancellationToken);
 
         // Serialize with other workers processing pages of the same job.
         var job = await db.LockJobAsync(message.JobId, cancellationToken)
@@ -55,7 +56,7 @@ public sealed class CrawlPageHandler(
         }
 
         job.MarkRunning(now);
-        var analysis = RecordResult(job, page, fetchResult, now);
+        var analysis = await RecordResultAsync(job, page, fetchResult, now, cancellationToken);
         if (analysis is not null && page.Depth < job.MaxDepth)
         {
             await QueueChildPagesAsync(job, page, analysis, queue, now, cancellationToken);
@@ -66,23 +67,35 @@ public sealed class CrawlPageHandler(
     }
 
     /// <summary>Stores the fetch outcome on the page. Returns the link analysis when the page was crawled.</summary>
-    private PageLinkAnalysis? RecordResult(CrawlJob job, CrawlPage page, FetchResult result, DateTimeOffset now)
+    private async Task<PageLinkAnalysis?> RecordResultAsync(
+        CrawlJob job, CrawlPage page, FetchResult result, DateTimeOffset now, CancellationToken cancellationToken)
     {
         switch (result)
         {
-            case HtmlPage html when !job.IsSameSite(html.FinalUrl):
-                page.MarkSkipped(html.StatusCode, $"Redirected outside the starting domain to {html.FinalUrl}", now);
-                return null;
-
             case HtmlPage html:
-                var extracted = HtmlLinkExtractor.Extract(html.Html, html.FinalUrl);
+                // The fetcher only follows same-site redirects; map www variants onto the starting host for de-dup.
+                var finalUrl = job.ToCrawlUrl(html.FinalUrl);
+                var duplicateOf = await FindCrawledPageWithFinalUrlAsync(page, finalUrl, cancellationToken);
+                if (duplicateOf is not null)
+                {
+                    page.MarkSkipped(html.StatusCode, $"Duplicate: {finalUrl} was already crawled via {duplicateOf}", now);
+                    return null;
+                }
+
+                // Relative links resolve against the final URL (after redirects), e.g. /a → /a/ changes "b" to /a/b.
+                var extracted = HtmlLinkExtractor.Extract(html.Html, finalUrl);
                 var analysis = PageLinkAnalyzer.Analyze(extracted.BaseUri, extracted.Hrefs, job.StartingHost);
-                page.MarkCrawled(html.StatusCode, analysis, now);
+                page.MarkCrawled(finalUrl, html.StatusCode, analysis, now);
                 db.PageLinks.AddRange(analysis.Links.Select(link => PageLink.From(page.Id, link)));
                 logger.LogInformation(
                     "Crawled page: {LinkCount} links, {InternalLinkCount} internal, ratio {DomainLinkRatio:F3}",
                     analysis.TotalCount, analysis.InternalCount, analysis.DomainLinkRatio);
                 return analysis;
+
+            case RedirectRefused refused:
+                page.MarkSkipped(refused.StatusCode, refused.Reason, now);
+                logger.LogInformation("Redirect not followed: {Reason}", refused.Reason);
+                return null;
 
             case NonHtmlContent nonHtml:
                 page.MarkSkipped(nonHtml.StatusCode, $"Not HTML ({nonHtml.ContentType})", now);
@@ -101,6 +114,16 @@ public sealed class CrawlPageHandler(
             default:
                 throw new InvalidOperationException($"Unexpected fetch result {result.GetType().Name}.");
         }
+    }
+
+    /// <summary>Another page of the job that was already crawled from the same final URL (e.g. /a and /a/ via redirect).</summary>
+    private Task<string?> FindCrawledPageWithFinalUrlAsync(CrawlPage page, Uri finalUrl, CancellationToken cancellationToken)
+    {
+        var finalHash = UrlHash.Of(finalUrl);
+        return db.Pages
+            .Where(p => p.JobId == page.JobId && p.Id != page.Id && p.Status == CrawlPageStatus.Crawled && p.FinalUrlHash == finalHash)
+            .Select(p => p.Url)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>
@@ -122,11 +145,16 @@ public sealed class CrawlPageHandler(
         }
 
         var hashes = candidates.Select(c => c.Hash).ToList();
+        // A link is known if a page has it as its URL, or was redirected to it.
         var known = await db.Pages
-            .Where(p => p.JobId == job.Id && hashes.Contains(p.UrlHash))
-            .Select(p => p.UrlHash)
+            .Where(p => p.JobId == job.Id && (hashes.Contains(p.UrlHash) || hashes.Contains(p.FinalUrlHash!)))
+            .Select(p => new { p.UrlHash, p.FinalUrlHash })
             .ToListAsync(cancellationToken);
-        var knownSet = known.Select(Convert.ToHexString).ToHashSet();
+        var knownSet = known
+            .SelectMany(k => k.FinalUrlHash is null ? [k.UrlHash] : new[] { k.UrlHash, k.FinalUrlHash })
+            .Select(Convert.ToHexString)
+            .ToHashSet();
+        var knownCandidates = candidates.Count(c => knownSet.Contains(Convert.ToHexString(c.Hash)));
 
         var remaining = job.MaxPages - await db.Pages.CountAsync(p => p.JobId == job.Id, cancellationToken);
         var newPages = candidates
@@ -141,7 +169,7 @@ public sealed class CrawlPageHandler(
             await queue.EnqueueAsync(new CrawlPageRequested(job.Id, child.Id, child.Url, child.Depth), cancellationToken);
         }
 
-        if (newPages.Count < candidates.Count - knownSet.Count)
+        if (newPages.Count < candidates.Count - knownCandidates)
         {
             job.MarkPageLimitReached();
             logger.LogWarning("Page limit of {MaxPages} reached, some links were not queued", job.MaxPages);

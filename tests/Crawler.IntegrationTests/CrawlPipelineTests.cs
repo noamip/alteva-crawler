@@ -59,6 +59,45 @@ public sealed class CrawlPipelineTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Follows_redirects_and_records_final_urls()
+    {
+        var harness = new CrawlHarness(postgres);
+        var root = await harness.CreateJobAsync("https://site.test/redirects.html", maxDepth: 2);
+
+        await harness.RunToCompletionAsync(root);
+
+        Assert.Equal(CrawlJobStatus.Completed, (await harness.GetJobAsync(root.JobId)).Status);
+        var pages = (await harness.GetPagesAsync(root.JobId)).ToDictionary(p => p.Url);
+
+        // 308 trailing-slash redirect is followed and the final URL is stored.
+        var products = pages["https://site.test/products"];
+        Assert.Equal(CrawlPageStatus.Crawled, products.Status);
+        Assert.Equal("https://site.test/products/", products.FinalUrl);
+
+        // Relative links resolve against the final URL: docs/ + intro.html = /docs/intro.html.
+        var docs = pages["https://site.test/docs"];
+        Assert.Equal("https://site.test/docs/", docs.FinalUrl);
+        Assert.Equal(docs.Id, pages["https://site.test/docs/intro.html"].ParentPageId);
+        Assert.DoesNotContain("https://site.test/intro.html", pages.Keys);
+
+        // /old-about.html redirects to /about.html, which is also linked directly: crawled once, the other is a duplicate.
+        Assert.Equal(CrawlPageStatus.Crawled, pages["https://site.test/old-about.html"].Status);
+        var about = pages["https://site.test/about.html"];
+        Assert.Equal(CrawlPageStatus.Skipped, about.Status);
+        Assert.StartsWith("Duplicate", about.Error);
+
+        // A link to a URL that is already some page's redirect target is not queued again
+        // (about.html links to www.site.test/products/, the final URL of /products).
+        Assert.DoesNotContain("https://site.test/products/", pages.Keys);
+
+        // Loop fails (not retried: the message completes normally), off-domain redirect is skipped.
+        Assert.Equal(CrawlPageStatus.Failed, pages["https://site.test/loop-a"].Status);
+        Assert.StartsWith("Redirect loop", pages["https://site.test/loop-a"].Error);
+        Assert.Equal(CrawlPageStatus.Skipped, pages["https://site.test/offsite"].Status);
+        Assert.StartsWith("Redirected off-domain", pages["https://site.test/offsite"].Error);
+    }
+
+    [Fact]
     public async Task Duplicate_delivery_does_not_create_duplicate_rows()
     {
         var harness = new CrawlHarness(postgres);
