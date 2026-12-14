@@ -20,4 +20,5 @@ Timed take-home (Alteva, Senior Software Engineer): job-based web crawler. Requi
 
 ## Working rules
 - Small steps, commit after each working step. TreatWarningsAsErrors is on.
+- React components are arrow functions (`export const Page = () => {...}`); plain helpers may stay function declarations.
 - Library versions are recent (React 19, React Router 8, Zod 4, Vite 8). Check current APIs with context7 when unsure.

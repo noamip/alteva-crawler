@@ -7,7 +7,7 @@ import { StatusBadge } from '../components/StatusBadge.tsx'
 
 const PAGE_SIZE = 20
 
-export function HistoryPage() {
+export const HistoryPage = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const page = Math.max(1, Number(searchParams.get('page')) || 1)

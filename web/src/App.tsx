@@ -3,7 +3,7 @@ import { HistoryPage } from './pages/HistoryPage.tsx'
 import { JobDetailsPage } from './pages/JobDetailsPage.tsx'
 import { StartCrawlPage } from './pages/StartCrawlPage.tsx'
 
-function NotFound() {
+const NotFound = () => {
   return (
     <section className="card">
       <h1>Page not found</h1>
@@ -12,7 +12,7 @@ function NotFound() {
   )
 }
 
-export default function App() {
+const App = () => {
   return (
     <>
       <header className="app-header">
@@ -35,3 +35,5 @@ export default function App() {
     </>
   )
 }
+
+export default App

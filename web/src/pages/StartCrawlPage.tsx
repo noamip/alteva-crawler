@@ -23,7 +23,7 @@ function validate(url: string, maxDepth: string): FieldErrors {
   return errors
 }
 
-export function StartCrawlPage() {
+export const StartCrawlPage = () => {
   const navigate = useNavigate()
   const [url, setUrl] = useState('')
   const [maxDepth, setMaxDepth] = useState('')

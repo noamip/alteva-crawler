@@ -9,7 +9,7 @@ import { StatusBadge } from '../components/StatusBadge.tsx'
 
 const POLL_INTERVAL_MS = 1500
 
-export function JobDetailsPage() {
+export const JobDetailsPage = () => {
   const { jobId = '' } = useParams()
   const queryClient = useQueryClient()
 
@@ -97,7 +97,7 @@ export function JobDetailsPage() {
   )
 }
 
-function Progress({ job }: { job: Job }) {
+const Progress = ({ job }: { job: Job }) => {
   const { total, queued, crawled, skipped, failed } = job.pages
   const processed = total - queued
   const percent = total === 0 ? 0 : Math.round((processed / total) * 100)

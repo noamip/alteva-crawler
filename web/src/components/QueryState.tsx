@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
+export const Loading = ({ label = 'Loading…' }: { label?: string }) => {
   return (
     <p className="muted" role="status">
       {label}
@@ -8,7 +8,7 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   )
 }
 
-export function ErrorMessage({ error, action }: { error: unknown; action?: ReactNode }) {
+export const ErrorMessage = ({ error, action }: { error: unknown; action?: ReactNode }) => {
   const message = error instanceof Error ? error.message : 'Something went wrong.'
   return (
     <div className="error" role="alert">

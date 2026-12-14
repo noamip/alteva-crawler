@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type MouseEvent } from 'react'
 import type { Job, PageNode } from '../api/jobs.ts'
 import { formatRatio } from './format.ts'
 import { LinksDrawer } from './LinksDrawer.tsx'
@@ -17,7 +17,7 @@ function expandableIds(root: PageNode, maxDepth = Infinity) {
   return ids
 }
 
-export function PageTree({ job, root }: { job: Job; root: PageNode }) {
+export const PageTree = ({ job, root }: { job: Job; root: PageNode }) => {
   const origin = useMemo(() => new URL(root.url).origin, [root])
   const summary = useMemo(() => summarize(root), [root])
   const [expanded, setExpanded] = useState(() => new Set(expandableIds(root, DEFAULT_EXPANDED_DEPTH)))
@@ -104,13 +104,21 @@ interface TreeRowProps {
   onShowLinks: () => void
 }
 
-function TreeRow({ node, origin, expanded, canToggle, onToggle, onShowLinks }: TreeRowProps) {
+const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: TreeRowProps) => {
   const childCount = node.children.length
   const crawled = node.status === 'Crawled'
+  const toggleable = childCount > 0 && canToggle
+
+  // The whole row toggles; links and buttons inside it keep their own action, and selecting text does not toggle.
+  const onRowClick = (event: MouseEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('a, button') || window.getSelection()?.toString()) return
+    onToggle()
+  }
 
   return (
     <div
-      className="tree-row"
+      className={toggleable ? 'tree-row toggleable' : 'tree-row'}
+      onClick={toggleable ? onRowClick : undefined}
       role="treeitem"
       aria-level={node.depth + 1}
       aria-expanded={childCount > 0 ? expanded : undefined}
@@ -149,7 +157,7 @@ function TreeRow({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
   )
 }
 
-function TreeSummaryBar({ job, summary }: { job: Job; summary: ReturnType<typeof summarize> }) {
+const TreeSummaryBar = ({ job, summary }: { job: Job; summary: ReturnType<typeof summarize> }) => {
   return (
     <>
       {job.pageLimitReached && (

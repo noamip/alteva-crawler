@@ -13,7 +13,7 @@ interface LinksDrawerProps {
   onClose: () => void
 }
 
-export function LinksDrawer({ jobId, page, origin, onClose }: LinksDrawerProps) {
+export const LinksDrawer = ({ jobId, page, origin, onClose }: LinksDrawerProps) => {
   const [filter, setFilter] = useState<LinkFilter>('all')
   const closeButton = useRef<HTMLButtonElement>(null)
   const links = useQuery({

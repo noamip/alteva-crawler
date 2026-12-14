@@ -97,6 +97,20 @@ test('filters pages by path and keeps their ancestors', () => {
   expect(screen.getByText(/No pages match/)).toBeInTheDocument()
 })
 
+test('clicking anywhere on an expandable row toggles it, but not its link', () => {
+  renderTree()
+  expect(screen.queryByText('/a/b/c')).not.toBeInTheDocument()
+
+  fireEvent.click(within(row('/a/b')).getByText('1 child'))
+  expect(screen.getByText('/a/b/c')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByText('/a/b'))
+  expect(screen.getByText('/a/b/c')).toBeInTheDocument()
+
+  fireEvent.click(row('/a/b').querySelector('.num')!) // the DLR cell collapses it again
+  expect(screen.queryByText('/a/b/c')).not.toBeInTheDocument()
+})
+
 test('expand all and collapse all', () => {
   renderTree()
   fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
