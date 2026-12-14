@@ -1,0 +1,11 @@
+:root {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color: #1f2328;
+  background: #f6f8fa;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.app-header { padding: 12px 24px; background: #fff; border-bottom: 1px solid #d0d7de; }
+.app-header a { margin-right: 16px; }
+.app-main { max-width: 1000px; margin: 0 auto; padding: 24px; }

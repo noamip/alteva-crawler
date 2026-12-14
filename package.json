@@ -1,0 +1,14 @@
+{
+  "name": "app",
+  "private": true,
+  "scripts": {
+    "install:all": "pnpm install && pnpm -C api install && pnpm -C web install",
+    "dev": "concurrently -n api,web -c blue,green \"pnpm -C api dev\" \"pnpm -C web dev\"",
+    "build": "pnpm -C api build && pnpm -C web build",
+    "test": "pnpm -C api test && pnpm -C web test",
+    "lint": "pnpm -C web lint"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

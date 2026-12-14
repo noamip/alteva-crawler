@@ -1,0 +1,82 @@
+using Crawler.Domain.Links;
+
+namespace Crawler.Domain.Jobs;
+
+public sealed class CrawlJob
+{
+    private CrawlJob()
+    {
+    }
+
+    public Guid Id { get; private set; }
+    public string Url { get; private set; } = null!;
+    public string StartingHost { get; private set; } = null!;
+    public int MaxDepth { get; private set; }
+    public int MaxPages { get; private set; }
+    public CrawlJobStatus Status { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? StartedAt { get; private set; }
+    public DateTimeOffset? CompletedAt { get; private set; }
+    public string? FailureReason { get; private set; }
+
+    public bool IsTerminal => Status is CrawlJobStatus.Completed or CrawlJobStatus.Failed or CrawlJobStatus.Canceled;
+
+    public static CrawlJob Create(Uri normalizedUrl, int maxDepth, int maxPages, DateTimeOffset now)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxDepth);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPages, 1);
+
+        return new CrawlJob
+        {
+            Id = Guid.NewGuid(),
+            Url = normalizedUrl.AbsoluteUri,
+            StartingHost = normalizedUrl.Host,
+            MaxDepth = maxDepth,
+            MaxPages = maxPages,
+            Status = CrawlJobStatus.Pending,
+            CreatedAt = now,
+        };
+    }
+
+    public bool IsSameSite(Uri url) => UrlNormalizer.IsSameSite(url, StartingHost);
+
+    public void MarkRunning(DateTimeOffset now)
+    {
+        if (Status != CrawlJobStatus.Pending)
+        {
+            return;
+        }
+
+        Status = CrawlJobStatus.Running;
+        StartedAt = now;
+    }
+
+    public void Complete(DateTimeOffset now) => Finish(CrawlJobStatus.Completed, now, failureReason: null);
+
+    public void Fail(string reason, DateTimeOffset now) => Finish(CrawlJobStatus.Failed, now, reason);
+
+    /// <summary>Returns false when the job has already finished and cannot be canceled.</summary>
+    public bool TryCancel(DateTimeOffset now)
+    {
+        if (IsTerminal)
+        {
+            return false;
+        }
+
+        Finish(CrawlJobStatus.Canceled, now, failureReason: null);
+        return true;
+    }
+
+    private void Finish(CrawlJobStatus status, DateTimeOffset now, string? failureReason)
+    {
+        if (IsTerminal)
+        {
+            throw new InvalidOperationException($"Job {Id} is already {Status}.");
+        }
+
+        Status = status;
+        StartedAt ??= now;
+        CompletedAt = now;
+        FailureReason = failureReason;
+    }
+}
