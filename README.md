@@ -334,6 +334,8 @@ time proving robustness: integration tests for duplicate and concurrent delivery
      per parent (backed by the existing `crawl_pages (parent_page_id)` index).
    - **Flat list: pagination + filters.** `GET /api/jobs/{id}/pages?status=&depth=&page=&pageSize=` for views such as
      "all failed pages" (backed by the existing `crawl_pages (job_id, status)` index).
+8. SSRF protection: block private, loopback and link-local IPs at connect time (`SocketsHttpHandler.ConnectCallback`),
+   so neither a job URL nor a redirect can reach internal addresses (see "Known limitations").
 
 ## Known limitations and assumptions
 
@@ -348,3 +350,6 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 - The page tree shows the first path through which each page was discovered; other links to the same page appear in
   that page's outgoing link list.
 - Credentials in `docker-compose.yml` are local-development defaults and can be overridden with environment variables.
+- No SSRF protection: a job URL (or a redirect) can point at internal addresses such as localhost, docker service names
+  or 169.254.169.254. Next step: block private, loopback and link-local IPs at connect time
+  (`SocketsHttpHandler.ConnectCallback`).
