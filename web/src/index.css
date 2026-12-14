@@ -51,6 +51,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875rem; }
 .error { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 6px; color: var(--danger); background: #ffebe9; }
 
+.refresh-note { margin: -8px 0 12px; color: #9a6700; }
 .timeline { margin: 0 0 12px; cursor: help; width: fit-content; }
 .job-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .copy-button { padding: 1px 8px; font-size: 0.75rem; }

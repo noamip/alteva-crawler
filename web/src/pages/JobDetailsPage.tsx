@@ -32,7 +32,11 @@ const JobDetails = ({ jobId }: { jobId: string }) => {
   const job = useQuery({
     queryKey: ['jobs', jobId],
     queryFn: () => jobsApi.get(jobId),
-    refetchInterval: (query) => (query.state.data && isTerminal(query.state.data.status) ? false : POLL_INTERVAL_MS),
+    refetchInterval: ({ state }) => {
+      // Never loaded (e.g. unknown job id): stop instead of polling an error forever.
+      if (!state.data) return state.status === 'error' ? false : POLL_INTERVAL_MS
+      return isTerminal(state.data.status) ? false : POLL_INTERVAL_MS
+    },
   })
 
   const finished = job.data ? isTerminal(job.data.status) : false
@@ -48,7 +52,8 @@ const JobDetails = ({ jobId }: { jobId: string }) => {
   })
 
   if (job.isPending) return <Loading label="Loading job…" />
-  if (job.isError) {
+  if (!job.data) {
+    // Full error view only when there is nothing to show; a failed refresh keeps the last known job (see below).
     const notFound = job.error instanceof ApiError && job.error.status === 404
     return (
       <ErrorMessage
@@ -69,6 +74,11 @@ const JobDetails = ({ jobId }: { jobId: string }) => {
         <p className="timeline muted small" title={describeTimelineDetails(data)}>
           {describeTimeline(data)}
         </p>
+        {job.isError && (
+          <p className="refresh-note small" role="status">
+            Refresh failed, retrying…
+          </p>
+        )}
 
         {data.failureReason && (
           <div className="error" role="alert">
