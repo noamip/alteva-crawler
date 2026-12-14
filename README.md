@@ -71,15 +71,15 @@ cd web && pnpm test         # UI tests
 
 ## Screenshots
 
-| Start crawl (validation) | Page tree with crawl summary (this crawl hit the 200-page limit) |
+| Start crawl (validation) | Job running (live progress, cancel) |
 |---|---|
-| ![Validation](docs/images/validation.png) | ![Page tree](docs/images/job-completed.png) |
-| **Outgoing links panel (All / Internal / External)** | **Filtering the tree by path** |
-| ![Page links](docs/images/page-links.png) | ![Tree filter](docs/images/tree-filter.png) |
-| **History** | |
-| ![History](docs/images/history.png) | |
-| **API (Swagger UI)** | |
-| ![Swagger](docs/images/swagger.png) | |
+| ![Validation](docs/images/validation.png) | ![Job running](docs/images/job-running.png) |
+| **Job completed: summary + page tree** (DLR bars, ↪ = redirected) | **Outgoing links panel (All / Internal / External)** |
+| ![Job completed](docs/images/job-completed.png) | ![Page links](docs/images/page-links.png) |
+| **Filtering the tree by path** | **Failed job (reason shown prominently)** |
+| ![Tree filter](docs/images/tree-filter.png) | ![Failed job](docs/images/job-failed.png) |
+| **History** | **API (Swagger UI)** |
+| ![History](docs/images/history.png) | ![Swagger](docs/images/swagger.png) |
 
 ## Architecture
 
