@@ -35,6 +35,13 @@ public sealed class HttpPageFetcher(HttpClient http) : IPageFetcher
     public const int MaxRedirects = 5;
 
     /// <summary>
+    /// Upper bound for one page: every redirect hop and the body download. The per-request resilience timeouts only
+    /// cover the time until response headers arrive, so without this a server that stalls while sending the body
+    /// would block a consumer slot forever. Settable for tests.
+    /// </summary>
+    public TimeSpan PageTimeout { get; init; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>
     /// Redirects are followed here rather than by the handler so each hop can be checked: at most
     /// <see cref="MaxRedirects"/> hops, no loops, http(s) only, same site only, and never HTTPS → HTTP.
     /// A same-host HTTPS → HTTP redirect is upgraded to the HTTPS URL instead (a common proxy misconfiguration);
@@ -45,16 +52,20 @@ public sealed class HttpPageFetcher(HttpClient http) : IPageFetcher
         var current = url;
         var visited = new HashSet<string>(StringComparer.Ordinal) { url.AbsoluteUri };
 
+        using var pageTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        pageTimeout.CancelAfter(PageTimeout);
+        var token = pageTimeout.Token;
+
         try
         {
             for (var hops = 0; ; hops++)
             {
-                using var response = await http.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await http.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, token);
                 var status = (int)response.StatusCode;
 
                 if (!IsRedirect(response.StatusCode))
                 {
-                    return await ReadPageAsync(response, current, cancellationToken);
+                    return await ReadPageAsync(response, current, token);
                 }
 
                 var next = ResolveRedirect(current, response, startingHost, visited, out var refusal);
@@ -78,9 +89,20 @@ public sealed class HttpPageFetcher(HttpClient http) : IPageFetcher
         {
             return new FetchFailed(current, (int?)ex.StatusCode, $"Request failed: {ex.Message}");
         }
-        catch (Exception ex) when (ex is TimeoutRejectedException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (TimeoutRejectedException)
         {
             return new FetchFailed(current, null, "Timed out");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Our page timeout fired (the caller's token was not canceled, e.g. not a shutdown).
+            return new FetchFailed(current, null, "Timed out");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException)
+        {
+            // Connection dropped or body undecodable while reading (IOException covers HttpIOException).
+            // A page result, not a poison message: the page is marked Failed instead of being dead-lettered.
+            return new FetchFailed(current, null, $"Response could not be read: {ex.Message}");
         }
     }
 
@@ -192,8 +214,9 @@ public static class PageFetcherRegistration
 {
     /// <summary>
     /// HTTP client for crawling: 10 s per attempt, up to 2 retries with exponential backoff on transient failures
-    /// (network errors, 408, 429, 5xx), 30 s overall. No circuit breaker: one shared breaker would let a single
-    /// broken site stop crawling for every job.
+    /// (network errors, 408, 429, 5xx), 30 s per request until headers arrive. The whole page (redirect hops + body)
+    /// is bounded by <see cref="HttpPageFetcher.PageTimeout"/>. No circuit breaker: one shared breaker would let a
+    /// single broken site stop crawling for every job.
     /// </summary>
     public static IServiceCollection AddPageFetcher(this IServiceCollection services)
     {

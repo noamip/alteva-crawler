@@ -50,11 +50,13 @@ dotnet test                 # unit + integration (integration needs Docker runni
 cd web && pnpm test         # UI tests
 ```
 
-- **`tests/Crawler.UnitTests` (76)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
+- **`tests/Crawler.UnitTests` (84)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
   default ports, credentials, non-http schemes), Domain Link Ratio, link de-duplication, HTML link extraction
   (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
   redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
-  `Location`, non-http targets).
+  `Location`, non-http targets), case-insensitive HTML media types, and the page timeout (a body that never completes
+  → `Timed out`; a body that throws `IOException` / `InvalidDataException` → `Response could not be read`; caller
+  cancellation is not reported as a timeout).
 - **`tests/Crawler.IntegrationTests` (15)**: the real worker pipeline against **PostgreSQL in Testcontainers** (a
   throwaway container on a random port, migrated from scratch — it never touches the docker-compose database) and a
   **local HTML fixture site** (`Fixtures/site`) served by a fake HTTP handler — no network. Covers: full crawl to max
@@ -65,10 +67,11 @@ cd web && pnpm test         # UI tests
   `Start page was not crawled: …`, canceled job is not crawled, unknown page is rejected as poison, and the **dead-letter
   path through the real MassTransit consumers** (dead-lettered child → page `Failed`, job `Completed`; dead-lettered
   start page → job `Failed`; unknown page ignored; redelivered fault is a no-op).
-- **`web` (32)**: Start Crawl validation (client and server field errors, navigation); `url` (`https://` default for
+- **`web` (34)**: Start Crawl validation (client and server field errors, navigation); `url` (`https://` default for
   URLs without a scheme, rejected schemes); page tree (columns, default expansion, path filter, expand/collapse all,
   child counts, max-depth label, links panel with filter); crawl summary and page-limit warning; `format` (durations
-  and the job timeline, including a job that finished without starting); `CopyButton` (copy and clipboard failure).
+  and the job timeline, including a job that finished without starting); `CopyButton` (copy and clipboard failure);
+  Job Details (an unknown job stops polling; a failed refresh keeps the job visible with a retry note).
 - **CI** (`.github/workflows/ci.yml`): .NET build + all tests, web lint + test + build, `docker compose build`.
 
 ## Screenshots
@@ -153,8 +156,10 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
   a warning.
 - **Redirects**: see [Redirect policy](#redirect-policy).
 - **HTTP**: 10 s per attempt, up to 2 retries with exponential backoff + jitter on transient failures (network errors,
-  408, 429, 5xx), 30 s per request; with up to 5 redirect hops a page can take longer. No circuit breaker on purpose:
-  a single shared breaker would let one broken site pause crawling for every job.
+  408, 429, 5xx), 30 s per request until headers arrive, and about 45 s per page including redirects and body (a
+  server that stalls mid-body cannot block a worker slot). A connection dropped or an undecodable body while reading
+  marks the page `Failed` ("Response could not be read: …") instead of dead-lettering the message. No circuit breaker
+  on purpose: a single shared breaker would let one broken site pause crawling for every job.
 - **Failures**: a page that still fails is stored as `Failed` with the reason (e.g. `HTTP 404`, `Timed out`) and the
   crawl continues.
 - **Start page not crawled → job `Failed`**: a job is only useful if its start page was crawled, so
@@ -333,8 +338,8 @@ time proving robustness: integration tests for duplicate and concurrent delivery
 ## Known limitations and assumptions
 
 - The HTTP fetch runs inside the consumer's database transaction (MassTransit consumer outbox), so each in-flight
-  message holds a database connection while its page is fetched: 30 s per request; with up to 5 redirect hops a page
-  can take longer. With 8 concurrent messages per worker this is fine; at larger
+  message holds a database connection while its page is fetched (about 45 s at most per page including redirects and
+  body). With 8 concurrent messages per worker this is fine; at larger
   scale the fetch should move before the transaction.
 - Cancel is cooperative: pages already being fetched finish, but no new pages are crawled and remaining ones are
   marked `Skipped` when their messages arrive.

@@ -32,6 +32,18 @@ public class HttpPageFetcherTests
             return this;
         }
 
+        /// <summary>200 text/html whose body comes from the given stream.</summary>
+        public FakeSite HtmlBody(string url, Stream body)
+        {
+            _routes[url] = () =>
+            {
+                var content = new StreamContent(body);
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/html");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            };
+            return this;
+        }
+
         public FakeSite RedirectWithoutLocation(string url)
         {
             _routes[url] = () => new HttpResponseMessage(HttpStatusCode.Found);
@@ -50,6 +62,80 @@ public class HttpPageFetcherTests
 
     private static Task<FetchResult> Fetch(FakeSite site, string url, string startingHost = "site.test") =>
         new HttpPageFetcher(new HttpClient(site)).FetchAsync(new Uri(url), startingHost, CancellationToken.None);
+
+    /// <summary>A body stream whose reads never complete (until canceled) or always throw.</summary>
+    private sealed class BrokenStream(Exception? error = null) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (error is not null)
+            {
+                throw error;
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task Body_that_never_completes_times_out()
+    {
+        var site = new FakeSite().HtmlBody("https://site.test/", new BrokenStream());
+        var fetcher = new HttpPageFetcher(new HttpClient(site)) { PageTimeout = TimeSpan.FromMilliseconds(200) };
+
+        var result = await fetcher.FetchAsync(new Uri("https://site.test/"), "site.test", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal("Timed out", Assert.IsType<FetchFailed>(result).Reason);
+    }
+
+    [Fact]
+    public async Task Body_that_throws_IOException_fails_the_page()
+    {
+        var site = new FakeSite().HtmlBody("https://site.test/", new BrokenStream(new IOException("Connection reset by peer")));
+
+        var failed = Assert.IsType<FetchFailed>(await Fetch(site, "https://site.test/"));
+
+        Assert.Equal("Response could not be read: Connection reset by peer", failed.Reason);
+    }
+
+    [Fact]
+    public async Task Body_that_throws_InvalidDataException_fails_the_page()
+    {
+        var site = new FakeSite().HtmlBody("https://site.test/", new BrokenStream(new InvalidDataException("Bad gzip header")));
+
+        var failed = Assert.IsType<FetchFailed>(await Fetch(site, "https://site.test/"));
+
+        Assert.StartsWith("Response could not be read", failed.Reason);
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_is_not_reported_as_a_timeout()
+    {
+        using var shutdown = new CancellationTokenSource();
+        var site = new FakeSite().HtmlBody("https://site.test/", new BrokenStream());
+        var fetch = new HttpPageFetcher(new HttpClient(site)).FetchAsync(new Uri("https://site.test/"), "site.test", shutdown.Token);
+
+        shutdown.CancelAfter(100);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
 
     [Theory]
     [InlineData(HttpStatusCode.MovedPermanently)]
