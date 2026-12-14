@@ -58,7 +58,7 @@ cd web && pnpm test         # UI tests
   depth (expected pages, parent → child edges, ratios, `www.` host, PDF skipped, 404 failed), the **same message
   delivered twice, and three times concurrently, without duplicate rows or messages**, page limit, max depth 0, start
   page failure fails the job, canceled job is not crawled, unknown page is rejected as poison.
-- **`web` (4)**: Start Crawl validation (client and server field errors, navigation) and the page tree.
+- **`web` (5)**: Start Crawl validation (client and server field errors, navigation) and the page tree (default expansion, paths, expand/collapse all).
 - **CI** (`.github/workflows/ci.yml`): .NET build + all tests, web lint + test + build, `docker compose build`.
 
 ## Screenshots

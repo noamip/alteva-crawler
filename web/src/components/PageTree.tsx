@@ -1,22 +1,89 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { jobsApi, type PageNode } from '../api/jobs.ts'
 import { formatRatio } from './format.ts'
 import { ErrorMessage, Loading } from './QueryState.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
 
-export function PageTree({ jobId, root }: { jobId: string; root: PageNode }) {
-  return (
-    <ul className="tree" role="tree">
-      <PageTreeNode jobId={jobId} node={root} />
-    </ul>
+/** Levels shown expanded when the tree first renders: the root and its children. */
+const DEFAULT_EXPANDED_DEPTH = 1
+
+function collect(node: PageNode, keep: (n: PageNode) => boolean, ids: string[] = []): string[] {
+  if (keep(node)) ids.push(node.pageId)
+  node.children.forEach((child) => collect(child, keep, ids))
+  return ids
+}
+
+function treeStats(node: PageNode): { pages: number; depth: number } {
+  return node.children.reduce(
+    (acc, child) => {
+      const sub = treeStats(child)
+      return { pages: acc.pages + sub.pages, depth: Math.max(acc.depth, sub.depth) }
+    },
+    { pages: 1, depth: node.depth },
   )
 }
 
-function PageTreeNode({ jobId, node }: { jobId: string; node: PageNode }) {
-  const [expanded, setExpanded] = useState(node.depth === 0)
+/** Shows same-origin URLs as path + query so the hierarchy is readable; other URLs stay absolute. */
+function displayUrl(url: string, origin: string) {
+  try {
+    const parsed = new URL(url)
+    return parsed.origin === origin ? `${parsed.pathname}${parsed.search}` : url
+  } catch {
+    return url
+  }
+}
+
+interface TreeContext {
+  jobId: string
+  origin: string
+  expanded: Set<string>
+  toggle: (pageId: string) => void
+}
+
+export function PageTree({ jobId, root }: { jobId: string; root: PageNode }) {
+  const expandable = useMemo(() => collect(root, (n) => n.children.length > 0), [root])
+  const stats = useMemo(() => treeStats(root), [root])
+  const [expanded, setExpanded] = useState(
+    () => new Set(collect(root, (n) => n.children.length > 0 && n.depth < DEFAULT_EXPANDED_DEPTH + 1)),
+  )
+
+  const context: TreeContext = {
+    jobId,
+    origin: new URL(root.url).origin,
+    expanded,
+    toggle: (pageId) =>
+      setExpanded((current) => {
+        const next = new Set(current)
+        if (!next.delete(pageId)) next.add(pageId)
+        return next
+      }),
+  }
+
+  return (
+    <>
+      <div className="tree-toolbar">
+        <span className="muted small">
+          {stats.pages} pages · {stats.depth + 1} levels · paths relative to {context.origin}
+        </span>
+        <button type="button" onClick={() => setExpanded(new Set(expandable))}>
+          Expand all
+        </button>
+        <button type="button" onClick={() => setExpanded(new Set())}>
+          Collapse all
+        </button>
+      </div>
+      <ul className="tree" role="tree">
+        <PageTreeNode node={root} context={context} />
+      </ul>
+    </>
+  )
+}
+
+function PageTreeNode({ node, context }: { node: PageNode; context: TreeContext }) {
   const [showLinks, setShowLinks] = useState(false)
   const hasChildren = node.children.length > 0
+  const expanded = context.expanded.has(node.pageId)
 
   return (
     <li role="treeitem" aria-expanded={hasChildren ? expanded : undefined}>
@@ -24,14 +91,17 @@ function PageTreeNode({ jobId, node }: { jobId: string; node: PageNode }) {
         <button
           type="button"
           className="tree-toggle"
-          onClick={() => setExpanded((e) => !e)}
+          onClick={() => context.toggle(node.pageId)}
           disabled={!hasChildren}
-          aria-label={expanded ? 'Collapse' : 'Expand'}
+          aria-label={hasChildren ? `${expanded ? 'Collapse' : 'Expand'} ${node.url}` : undefined}
         >
-          {hasChildren ? (expanded ? '▾' : '▸') : '·'}
+          {hasChildren ? (expanded ? '▾' : '▸') : '•'}
         </button>
+        <span className="depth" title={`Depth ${node.depth}`}>
+          d{node.depth}
+        </span>
         <a href={node.url} target="_blank" rel="noreferrer" className="tree-url" title={node.url}>
-          {node.url}
+          {displayUrl(node.url, context.origin)}
         </a>
         <StatusBadge status={node.status} />
         {node.status === 'Crawled' ? (
@@ -46,13 +116,17 @@ function PageTreeNode({ jobId, node }: { jobId: string; node: PageNode }) {
         ) : (
           node.error && <span className="muted small">{node.error}</span>
         )}
-        {hasChildren && <span className="muted small">{node.children.length} children</span>}
+        {hasChildren && !expanded && (
+          <span className="muted small">
+            {node.children.length} {node.children.length === 1 ? 'child' : 'children'}
+          </span>
+        )}
       </div>
-      {showLinks && <PageLinksList jobId={jobId} pageId={node.pageId} />}
+      {showLinks && <PageLinksList jobId={context.jobId} pageId={node.pageId} />}
       {hasChildren && expanded && (
         <ul role="group">
           {node.children.map((child) => (
-            <PageTreeNode key={child.pageId} jobId={jobId} node={child} />
+            <PageTreeNode key={child.pageId} node={child} context={context} />
           ))}
         </ul>
       )}
