@@ -52,7 +52,7 @@ public sealed class CrawlPageFaultConsumer(
 
         var now = clock.GetUtcNow();
         page.MarkFailed(httpStatusCode: null, reason, now);
-        job.FailIfStartPageNotCrawled(page, now);
+        job.FailIfStartPageNotCrawled(page, now, deadLettered: true);
 
         await db.SaveChangesAsync(cancellationToken);
         await completion.CompleteIfDoneAsync(job, now, cancellationToken);

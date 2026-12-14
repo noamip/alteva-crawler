@@ -68,10 +68,11 @@ public sealed class CrawlJob
 
     /// <summary>
     /// A job is only useful if its start page was crawled: when the start page ends Failed or Skipped (not HTML,
-    /// off-domain or refused redirect, dead-lettered …), the whole job fails with the page's reason.
+    /// off-domain or refused redirect …), the whole job fails with the page's reason.
+    /// <paramref name="deadLettered"/> marks a processing failure (message dead-lettered) rather than a fetch failure.
     /// Does nothing for other pages or when the job already finished (e.g. canceled).
     /// </summary>
-    public void FailIfStartPageNotCrawled(CrawlPage page, DateTimeOffset now)
+    public void FailIfStartPageNotCrawled(CrawlPage page, DateTimeOffset now, bool deadLettered = false)
     {
         if (!page.IsRoot || IsTerminal)
         {
@@ -81,7 +82,8 @@ public sealed class CrawlJob
         switch (page.Status)
         {
             case CrawlPageStatus.Failed:
-                Fail($"Start page could not be fetched: {page.Error}", now);
+                var failure = deadLettered ? "could not be processed" : "could not be fetched";
+                Fail($"Start page {failure}: {page.Error}", now);
                 break;
             case CrawlPageStatus.Skipped:
                 Fail($"Start page was not crawled: {page.Error}", now);

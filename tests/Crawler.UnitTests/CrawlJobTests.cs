@@ -81,6 +81,18 @@ public class CrawlJobTests
     }
 
     [Fact]
+    public void Dead_lettered_start_page_fails_the_job_as_a_processing_failure()
+    {
+        var job = NewJob();
+        var page = StartPage(job);
+        page.MarkFailed(null, "Dead-lettered: Parser crashed", Now);
+
+        job.FailIfStartPageNotCrawled(page, Now, deadLettered: true);
+
+        Assert.Equal("Start page could not be processed: Dead-lettered: Parser crashed", job.FailureReason);
+    }
+
+    [Fact]
     public void Crawled_start_page_or_skipped_child_page_leaves_the_job_running()
     {
         var job = NewJob();

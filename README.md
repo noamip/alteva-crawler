@@ -50,7 +50,7 @@ dotnet test                 # unit + integration (integration needs Docker runni
 cd web && pnpm test         # UI tests
 ```
 
-- **`tests/Crawler.UnitTests` (74)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
+- **`tests/Crawler.UnitTests` (75)**: URL normalization (relative links, `../`, protocol-relative, query, fragments,
   default ports, credentials, non-http schemes), Domain Link Ratio, link de-duplication, HTML link extraction
   (`<a>`, `<area>`, `<base href>`), job status transitions, and the **redirect policy** of the page fetcher (all
   redirect codes, relative `Location`, HTTPS → HTTP upgrade/refusal, off-domain, loop, more than 5 hops, missing
@@ -156,8 +156,10 @@ Interactive docs: **http://localhost:5080/swagger** (OpenAPI JSON at `/swagger/v
 - **Failures**: a page that still fails is stored as `Failed` with the reason (e.g. `HTTP 404`, `Timed out`) and the
   crawl continues.
 - **Start page not crawled → job `Failed`**: a job is only useful if its start page was crawled, so
-  - start page `Failed` (HTTP error, timeout, redirect loop, dead-lettered …) → job `Failed`:
+  - start page `Failed` while fetching (HTTP error, timeout, redirect loop …) → job `Failed`:
     `Start page could not be fetched: <page reason>`;
+  - start page message dead-lettered (a processing failure, not necessarily a fetch failure) → job `Failed`:
+    `Start page could not be processed: <page reason>`;
   - start page `Skipped` (not HTML, off-domain redirect, refused HTTPS → HTTP redirect …) → job `Failed`:
     `Start page was not crawled: <page reason>`, e.g. `Start page was not crawled: Not HTML (application/json)`.
 
@@ -245,8 +247,8 @@ handler:
 
 1. If the page is still `Queued`, mark it `Failed` with reason `Dead-lettered: <first exception message>`. If it is
    no longer `Queued`, do nothing — a redelivered fault is harmless.
-2. If it was the **start page**, the job becomes `Failed` (`Start page could not be fetched: Dead-lettered: …`), the
-   same rule as in the crawl handler.
+2. If it was the **start page**, the job becomes `Failed` (`Start page could not be processed: Dead-lettered: …`),
+   via the same rule as the crawl handler.
 3. Otherwise run the same "no page left `Queued` → `Completed`" check as the crawl handler, so the rest of the job
    finishes normally.
 4. A fault for an unknown job/page is logged and acknowledged (no exception, so no fault-of-a-fault).
