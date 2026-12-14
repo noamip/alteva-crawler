@@ -151,6 +151,15 @@ public sealed class CrawlPageHandler(
             .SelectMany(k => k.FinalUrlHash is null ? [k.UrlHash] : new[] { k.UrlHash, k.FinalUrlHash })
             .Select(Convert.ToHexString)
             .ToHashSet();
+
+        // The parent itself is not saved yet: without this, a page that links to its own final URL after a redirect
+        // (http://site.com → https://site.com/ with a logo link to "/") would queue itself again.
+        knownSet.Add(Convert.ToHexString(parent.UrlHash));
+        if (parent.FinalUrlHash is not null)
+        {
+            knownSet.Add(Convert.ToHexString(parent.FinalUrlHash));
+        }
+
         var knownCandidates = candidates.Count(c => knownSet.Contains(Convert.ToHexString(c.Hash)));
 
         var remaining = job.MaxPages - await db.Pages.CountAsync(p => p.JobId == job.Id, cancellationToken);

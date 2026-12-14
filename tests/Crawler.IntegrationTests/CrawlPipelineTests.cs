@@ -80,6 +80,12 @@ public sealed class CrawlPipelineTests(PostgresFixture postgres)
         Assert.Equal(docs.Id, pages["https://site.test/docs/intro.html"].ParentPageId);
         Assert.DoesNotContain("https://site.test/intro.html", pages.Keys);
 
+        // The docs page links to "./" = its own final URL /docs/; that must not be queued as a second page.
+        Assert.DoesNotContain("https://site.test/docs/", pages.Keys);
+        Assert.Equal(
+            ["https://site.test/about.html"],
+            pages.Values.Where(p => p.Error?.StartsWith("Duplicate:") == true).Select(p => p.Url));
+
         // /old-about.html redirects to /about.html, which is also linked directly: crawled once, the other is a duplicate.
         Assert.Equal(CrawlPageStatus.Crawled, pages["https://site.test/old-about.html"].Status);
         var about = pages["https://site.test/about.html"];
