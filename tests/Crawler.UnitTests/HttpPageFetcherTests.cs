@@ -12,11 +12,11 @@ public class HttpPageFetcherTests
         private readonly Dictionary<string, Func<HttpResponseMessage>> _routes = new();
         public List<string> Requested { get; } = [];
 
-        public FakeSite Html(string url, string body = "<a href='child'>x</a>")
+        public FakeSite Html(string url, string body = "<a href='child'>x</a>", string mediaType = "text/html")
         {
             _routes[url] = () => new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(body, Encoding.UTF8, "text/html"),
+                Content = new StringContent(body, Encoding.UTF8, mediaType),
             };
             return this;
         }
@@ -177,6 +177,25 @@ public class HttpPageFetcherTests
         var site = new FakeSite().Redirect("https://site.test/a", location, HttpStatusCode.Found);
 
         Assert.IsType<RedirectRefused>(await Fetch(site, "https://site.test/a"));
+    }
+
+    [Theory]
+    [InlineData("Text/HTML")]
+    [InlineData("TEXT/HTML")]
+    [InlineData("Application/XHTML+XML")]
+    public async Task Html_media_type_is_matched_case_insensitively(string mediaType)
+    {
+        var site = new FakeSite().Html("https://site.test/", mediaType: mediaType);
+
+        Assert.IsType<HtmlPage>(await Fetch(site, "https://site.test/"));
+    }
+
+    [Fact]
+    public async Task Non_html_media_type_is_not_html()
+    {
+        var site = new FakeSite().Html("https://site.test/", body: "{}", mediaType: "application/json");
+
+        Assert.Equal("application/json", Assert.IsType<NonHtmlContent>(await Fetch(site, "https://site.test/")).ContentType);
     }
 
     [Fact]

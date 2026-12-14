@@ -146,7 +146,7 @@ public sealed class HttpPageFetcher(HttpClient http) : IPageFetcher
         }
 
         var mediaType = response.Content.Headers.ContentType?.MediaType;
-        if (mediaType is not ("text/html" or "application/xhtml+xml"))
+        if (!IsHtml(mediaType))
         {
             return new NonHtmlContent(finalUrl, status, mediaType ?? "unknown");
         }
@@ -154,6 +154,11 @@ public sealed class HttpPageFetcher(HttpClient http) : IPageFetcher
         var html = await ReadLimitedAsync(response.Content, cancellationToken);
         return new HtmlPage(finalUrl, status, html);
     }
+
+    /// <summary>Media types are case-insensitive (RFC 9110), e.g. "Text/HTML" is HTML.</summary>
+    private static bool IsHtml(string? mediaType) =>
+        string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(mediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Reads at most <see cref="MaxHtmlBytes"/> so a huge page cannot exhaust worker memory.</summary>
     private static async Task<string> ReadLimitedAsync(HttpContent content, CancellationToken cancellationToken)
