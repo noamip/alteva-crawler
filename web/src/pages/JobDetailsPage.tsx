@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import { isTerminal, jobsApi, type Job } from '../api/jobs.ts'
-import { formatDate } from '../components/format.ts'
+import { CopyButton } from '../components/CopyButton.tsx'
+import { CrawlSummary } from '../components/CrawlSummary.tsx'
+import { describeTimeline, describeTimelineDetails } from '../components/format.ts'
 import { PageTree } from '../components/PageTree.tsx'
 import { ErrorMessage, Loading } from '../components/QueryState.tsx'
 import { StatusBadge } from '../components/StatusBadge.tsx'
@@ -11,6 +13,20 @@ const POLL_INTERVAL_MS = 1500
 
 export const JobDetailsPage = () => {
   const { jobId = '' } = useParams()
+
+  return (
+    <>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link to="/history">History</Link>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">Job {jobId.slice(0, 8)}</span>
+      </nav>
+      <JobDetails jobId={jobId} />
+    </>
+  )
+}
+
+const JobDetails = ({ jobId }: { jobId: string }) => {
   const queryClient = useQueryClient()
 
   const job = useQuery({
@@ -50,9 +66,22 @@ export const JobDetailsPage = () => {
           <h1>Job details</h1>
           <StatusBadge status={data.status} />
         </div>
+        <p className="timeline muted small" title={describeTimelineDetails(data)}>
+          {describeTimeline(data)}
+        </p>
+
+        {data.failureReason && (
+          <div className="error" role="alert">
+            <strong>Failed:</strong> <span>{data.failureReason}</span>
+          </div>
+        )}
+
         <dl className="details">
           <dt>Job ID</dt>
-          <dd className="mono">{data.jobId}</dd>
+          <dd className="job-id">
+            <span className="mono">{data.jobId}</span>
+            <CopyButton text={data.jobId} label="Copy job ID" />
+          </dd>
           <dt>URL</dt>
           <dd>
             <a href={data.url} target="_blank" rel="noreferrer">
@@ -61,26 +90,17 @@ export const JobDetailsPage = () => {
           </dd>
           <dt>Max depth</dt>
           <dd>{data.maxDepth}</dd>
-          <dt>Created</dt>
-          <dd>{formatDate(data.createdAt)}</dd>
-          <dt>Started</dt>
-          <dd>{formatDate(data.startedAt)}</dd>
-          <dt>Completed</dt>
-          <dd>{formatDate(data.completedAt)}</dd>
-          {data.failureReason && (
-            <>
-              <dt>Failure reason</dt>
-              <dd className="error-text">{data.failureReason}</dd>
-            </>
-          )}
         </dl>
 
-        <Progress job={data} />
-
-        {!finished && (
-          <button type="button" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-            {cancel.isPending ? 'Canceling…' : 'Cancel job'}
-          </button>
+        {finished ? (
+          <CrawlSummary job={data} root={tree.data} />
+        ) : (
+          <>
+            <Progress job={data} />
+            <button type="button" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+              {cancel.isPending ? 'Canceling…' : 'Cancel job'}
+            </button>
+          </>
         )}
         {cancel.isError && <ErrorMessage error={cancel.error} />}
       </section>
@@ -104,11 +124,7 @@ const Progress = ({ job }: { job: Job }) => {
 
   return (
     <div className="progress-block">
-      <progress
-        value={processed}
-        max={Math.max(total, 1)}
-        aria-label="Crawl progress"
-      />
+      <progress value={processed} max={Math.max(total, 1)} aria-label="Crawl progress" />
       <p className="muted small">
         {processed} of {total} discovered pages processed ({percent}%) · {crawled} crawled · {skipped} skipped ·{' '}
         {failed} failed · limit {job.maxPages} pages

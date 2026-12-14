@@ -61,7 +61,9 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   expect(within(a).getByText('/a')).toHaveAttribute('title', 'https://example.com/a')
   expect(within(a).getByText('25.0%')).toBeInTheDocument()
   expect(within(a).getByRole('button', { name: '4 · 3 internal' })).toBeInTheDocument()
-  expect(within(a).getByText('1 child')).toBeInTheDocument()
+  expect(within(a).getByText('1')).toBeInTheDocument() // children column: just the number
+  expect(within(a).getByText('25.0%')).toHaveStyle({ '--ratio': '25.0%' })
+  expect(within(row('/')).getByText('(start page)')).toBeInTheDocument()
   expect(within(a).getByText('Crawled')).toHaveAttribute('title', 'HTTP 200')
 
   expect(within(row('/moved')).getByLabelText('Redirected to https://example.com/moved/')).toBeInTheDocument()
@@ -72,20 +74,6 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   // Root and depth 1 start expanded; depth 2 starts collapsed.
   expect(screen.getByText('/a/b')).toBeInTheDocument()
   expect(screen.queryByText('/a/b/c')).not.toBeInTheDocument()
-})
-
-test('summarizes the crawl and warns only when the page limit was hit', () => {
-  renderTree()
-  expect(screen.getByText('Pages crawled').nextSibling).toHaveTextContent('5')
-  expect(screen.getByText('Failed / skipped').nextSibling).toHaveTextContent('0 / 1')
-  expect(screen.getByText('Max depth reached').nextSibling).toHaveTextContent('3 of 3')
-  expect(screen.getByText('Average DLR').nextSibling).toHaveTextContent('65.0%')
-  expect(screen.queryByText(/Stopped at max pages limit/)).not.toBeInTheDocument()
-})
-
-test('shows the page limit warning', () => {
-  renderTree({ pageLimitReached: true })
-  expect(screen.getByText(/Stopped at max pages limit \(200\)/)).toBeInTheDocument()
 })
 
 test('filters pages by path and keeps their ancestors', () => {
@@ -105,7 +93,7 @@ test('clicking anywhere on an expandable row toggles it, but not its link', () =
   renderTree()
   expect(screen.queryByText('/a/b/c')).not.toBeInTheDocument()
 
-  fireEvent.click(within(row('/a/b')).getByText('1 child'))
+  fireEvent.click(within(row('/a/b')).getByText('1'))
   expect(screen.getByText('/a/b/c')).toBeInTheDocument()
 
   fireEvent.click(screen.getByText('/a/b'))

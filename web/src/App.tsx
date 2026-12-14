@@ -16,15 +16,23 @@ const App = () => {
   return (
     <>
       <header className="app-header">
-        <span className="brand">Web Crawler</span>
-        <nav>
-          <NavLink to="/" end>
-            Start Crawl
-          </NavLink>
-          <NavLink to="/history">History</NavLink>
-        </nav>
+        <div className="container header-inner">
+          <Link to="/" className="brand">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+            </svg>
+            Web Crawler
+          </Link>
+          <nav>
+            <NavLink to="/" end>
+              Start Crawl
+            </NavLink>
+            <NavLink to="/history">History</NavLink>
+          </nav>
+        </div>
       </header>
-      <main className="app-main">
+      <main className="container app-main">
         <Routes>
           <Route path="/" element={<StartCrawlPage />} />
           <Route path="/jobs/:jobId" element={<JobDetailsPage />} />

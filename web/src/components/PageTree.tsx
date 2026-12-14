@@ -1,9 +1,9 @@
-import { useMemo, useState, type MouseEvent } from 'react'
+import { useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import type { Job, PageNode } from '../api/jobs.ts'
 import { formatRatio } from './format.ts'
 import { LinksDrawer } from './LinksDrawer.tsx'
 import { StatusBadge } from './StatusBadge.tsx'
-import { displayUrl, matchingWithAncestors, summarize, walk } from './tree.ts'
+import { displayUrl, matchingWithAncestors, walk } from './tree.ts'
 
 /** Levels shown expanded when the tree first renders: the root and its children. */
 const DEFAULT_EXPANDED_DEPTH = 1
@@ -19,7 +19,6 @@ function expandableIds(root: PageNode, maxDepth = Infinity) {
 
 export const PageTree = ({ job, root }: { job: Job; root: PageNode }) => {
   const origin = useMemo(() => new URL(root.url).origin, [root])
-  const summary = useMemo(() => summarize(root), [root])
   const [expanded, setExpanded] = useState(() => new Set(expandableIds(root, DEFAULT_EXPANDED_DEPTH)))
   const [query, setQuery] = useState('')
   const [linksFor, setLinksFor] = useState<PageNode | null>(null)
@@ -48,8 +47,6 @@ export const PageTree = ({ job, root }: { job: Job; root: PageNode }) => {
 
   return (
     <>
-      <TreeSummaryBar job={job} summary={summary} />
-
       <div className="tree-toolbar">
         <input
           type="search"
@@ -73,7 +70,7 @@ export const PageTree = ({ job, root }: { job: Job; root: PageNode }) => {
             <span>Status</span>
             <span className="num">DLR</span>
             <span>Links</span>
-            <span>Children</span>
+            <span className="num">Children</span>
           </div>
           {rows.map((node) => (
             <TreeRow
@@ -136,6 +133,7 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
         <a href={node.url} target="_blank" rel="noreferrer" className="ellipsis" title={node.url}>
           {displayUrl(node.url, origin)}
         </a>
+        {node.depth === 0 && <span className="start-label">(start page)</span>}
         {node.finalUrl && (
           <span className="redirect" title={`Redirected to ${node.finalUrl}`} aria-label={`Redirected to ${node.finalUrl}`}>
             ↪
@@ -151,7 +149,13 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
           <StatusBadge status={node.status} title={node.error ?? undefined} />
         )}
       </span>
-      <span className="num">{crawled ? formatRatio(node.domainLinkRatio) : '—'}</span>
+      {crawled ? (
+        <span className="num dlr" style={{ '--ratio': formatRatio(node.domainLinkRatio) } as CSSProperties}>
+          {formatRatio(node.domainLinkRatio)}
+        </span>
+      ) : (
+        <span className="num">—</span>
+      )}
       <span>
         {crawled ? (
           <button type="button" className="link-button" onClick={onShowLinks}>
@@ -163,43 +167,7 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
           </span>
         )}
       </span>
-      <span className="muted small">
-        {childCount > 0 ? `${childCount} ${childCount === 1 ? 'child' : 'children'}` : ''}
-      </span>
+      <span className="num muted">{childCount > 0 ? childCount : ''}</span>
     </div>
-  )
-}
-
-const TreeSummaryBar = ({ job, summary }: { job: Job; summary: ReturnType<typeof summarize> }) => {
-  return (
-    <>
-      {job.pageLimitReached && (
-        <p className="warning" role="status">
-          Stopped at max pages limit ({job.maxPages}). Some internal links were not crawled.
-        </p>
-      )}
-      <dl className="summary-bar">
-        <div>
-          <dt>Pages crawled</dt>
-          <dd>{summary.crawled}</dd>
-        </div>
-        <div>
-          <dt>Failed / skipped</dt>
-          <dd>
-            {summary.failed} / {summary.skipped}
-          </dd>
-        </div>
-        <div>
-          <dt>Max depth reached</dt>
-          <dd>
-            {summary.maxDepthReached} of {job.maxDepth}
-          </dd>
-        </div>
-        <div>
-          <dt>Average DLR</dt>
-          <dd>{summary.averageRatio === null ? '—' : formatRatio(summary.averageRatio)}</dd>
-        </div>
-      </dl>
-    </>
   )
 }

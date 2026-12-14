@@ -6,6 +6,8 @@
   --border: #d0d7de;
   --accent: #0969da;
   --danger: #cf222e;
+  --accent-soft: #54aeff;
+  --track: #eaeef2;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
   color: var(--text);
@@ -17,12 +19,18 @@ a { color: var(--accent); }
 h1 { font-size: 1.4rem; margin: 0 0 16px; }
 h2 { font-size: 1.15rem; margin: 0 0 12px; }
 
-.app-header { display: flex; gap: 24px; align-items: center; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
-.brand { font-weight: 600; }
+.container { max-width: 1100px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+.app-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+.header-inner { display: flex; gap: 24px; align-items: center; padding-top: 12px; padding-bottom: 12px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); text-decoration: none; }
+.brand svg { color: var(--accent); }
 .app-header nav { display: flex; gap: 16px; }
 .app-header nav a { text-decoration: none; color: var(--muted); }
 .app-header nav a.active { color: var(--text); font-weight: 600; }
-.app-main { max-width: 1100px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 16px; }
+.app-main { padding-top: 24px; padding-bottom: 24px; display: grid; gap: 16px; }
+
+.breadcrumb { display: flex; gap: 8px; align-items: center; font-size: 0.875rem; color: var(--muted); margin-bottom: -8px; }
+.breadcrumb [aria-current] { color: var(--text); }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; min-width: 0; }
 .card-header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -43,6 +51,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875rem; }
 .error { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--danger); border-radius: 6px; color: var(--danger); background: #ffebe9; }
 
+.timeline { margin: 0 0 12px; cursor: help; width: fit-content; }
+.job-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.copy-button { padding: 1px 8px; font-size: 0.75rem; }
+.card > .error { margin-bottom: 12px; }
 .details { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 16px; }
 .details dt { color: var(--muted); }
 .details dd { margin: 0; overflow-wrap: anywhere; }
@@ -61,7 +73,7 @@ progress { width: 100%; height: 12px; }
 .tree-toolbar input { flex: 1 1 240px; }
 .tree-scroll { overflow-x: auto; }
 .tree-grid { min-width: 720px; }
-.tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 64px 150px 90px; align-items: center; gap: 12px; min-height: 34px; padding: 2px 4px; border-bottom: 1px solid var(--bg); }
+.tree-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 72px 150px 72px; align-items: center; gap: 12px; min-height: 34px; padding: 2px 4px; border-bottom: 1px solid var(--bg); }
 .tree-row:hover { background: var(--bg); }
 .tree-row.toggleable { cursor: pointer; }
 .tree-head { min-height: 28px; color: var(--muted); font-size: 0.8rem; font-weight: 500; border-bottom: 1px solid var(--border); }
@@ -72,6 +84,11 @@ progress { width: 100%; height: 12px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; display: block; }
 .cell-page .ellipsis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
 .status-ok { color: var(--muted); font-size: 0.8rem; }
+.start-label { flex: none; color: var(--muted); font-size: 0.8rem; }
+/* Thin track + fill under the percentage, width from --ratio. */
+.dlr { padding-bottom: 3px; background:
+  linear-gradient(var(--accent-soft), var(--accent-soft)) left bottom / var(--ratio, 0%) 3px no-repeat,
+  linear-gradient(var(--track), var(--track)) left bottom / 100% 3px no-repeat; }
 .redirect { flex: none; color: var(--muted); cursor: help; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tree-empty { padding: 12px 4px; }
