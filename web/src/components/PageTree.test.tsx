@@ -62,7 +62,7 @@ test('shows aligned columns with paths, ratio, links and child count', () => {
   expect(within(a).getByText('25.0%')).toBeInTheDocument()
   expect(within(a).getByRole('button', { name: '4 · 3 internal' })).toBeInTheDocument()
   expect(within(a).getByText('1 child')).toBeInTheDocument()
-  expect(within(a).queryByText('Crawled')).not.toBeInTheDocument()
+  expect(within(a).getByText('Crawled')).toHaveAttribute('title', 'HTTP 200')
 
   expect(within(row('/moved')).getByLabelText('Redirected to https://example.com/moved/')).toBeInTheDocument()
 

@@ -142,7 +142,15 @@ const TreeRow = ({ node, origin, expanded, canToggle, onToggle, onShowLinks }: T
           </span>
         )}
       </span>
-      <span>{!crawled && <StatusBadge status={node.status} title={node.error ?? undefined} />}</span>
+      <span>
+        {crawled ? (
+          <span className="status-ok" title={node.httpStatusCode ? `HTTP ${node.httpStatusCode}` : undefined}>
+            Crawled
+          </span>
+        ) : (
+          <StatusBadge status={node.status} title={node.error ?? undefined} />
+        )}
+      </span>
       <span className="num">{crawled ? formatRatio(node.domainLinkRatio) : '—'}</span>
       <span>
         {crawled ? (

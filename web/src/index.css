@@ -71,6 +71,7 @@ progress { width: 100%; height: 12px; }
 .tree-toggle:disabled { cursor: default; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; display: block; }
 .cell-page .ellipsis { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.status-ok { color: var(--muted); font-size: 0.8rem; }
 .redirect { flex: none; color: var(--muted); cursor: help; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tree-empty { padding: 12px 4px; }
